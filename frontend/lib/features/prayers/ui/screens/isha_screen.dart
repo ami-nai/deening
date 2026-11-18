@@ -1,13 +1,17 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:frontend/shared/theme/prayer_screen_theme.dart';
 import 'dart:math';
+import '../widgets/swipe_to_mark.dart';
+import '../widgets/mark_prayer.dart';
+import '../widgets/prayer_back_button.dart';
 
-class IshaScreen extends StatelessWidget {
+class IshaScreen extends ConsumerWidget {
   const IshaScreen({Key? key}) : super(key: key);
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final screenHeight = MediaQuery.of(context).size.height;
     final screenWidth = MediaQuery.of(context).size.width;
     final theme = PrayerScreenTheme.isha;
@@ -36,26 +40,38 @@ class IshaScreen extends StatelessWidget {
         ),
         child: Stack(
           children: [
+            PrayerBackButton(color: theme.textColor),
             // Scattered Stars
             ..._generateStars(screenWidth, screenHeight),
-            
-            // Moon (centered)
+
+            // Moon (centered) — drag it right to mark as prayed
             Center(
               child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
+                mainAxisSize: MainAxisSize.min,
                 children: [
-                  SizedBox(
-                    width: screenWidth * theme.iconWidthRatio,
-                    height: screenWidth * theme.iconHeightRatio,
-                    child: SvgPicture.asset(
-                      theme.assetPath,
-                      fit: BoxFit.contain,
+                  SwipeToMark(
+                    onMark: () => markPrayer(context, ref, 'isha'),
+                    icon: SizedBox(
+                      width: screenWidth * theme.iconWidthRatio,
+                      height: screenWidth * theme.iconHeightRatio,
+                      child: SvgPicture.asset(
+                        theme.assetPath,
+                        fit: BoxFit.contain,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  Text(
+                    'Swipe right to mark as prayed',
+                    style: TextStyle(
+                      color: theme.textColor,
+                      fontSize: screenWidth * 0.03,
                     ),
                   ),
                 ],
               ),
             ),
-            
+
             // Isha Text (bottom)
             Positioned(
               left: 0,
@@ -82,13 +98,13 @@ class IshaScreen extends StatelessWidget {
   List<Widget> _generateStars(double screenWidth, double screenHeight) {
     final random = Random(42); // Seeded for consistent positioning
     final stars = <Widget>[];
-    
+
     // Generate 12 stars scattered across the screen
     for (int i = 0; i < 12; i++) {
       final left = random.nextDouble() * screenWidth;
       final top = random.nextDouble() * screenHeight * 0.7; // Concentrate in upper/middle area
       final size = random.nextDouble() * 8 + 4; // Size between 4-12
-      
+
       stars.add(
         Positioned(
           left: left,
@@ -101,7 +117,7 @@ class IshaScreen extends StatelessWidget {
         ),
       );
     }
-    
+
     return stars;
   }
 }

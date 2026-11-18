@@ -16,22 +16,22 @@ def generate_recovery_code() -> str:
     """6-digit OTP for email recovery."""
     return "".join(random.choices(string.digits, k=6))
 
-def create_access_token(subject: str) -> str:
+def create_access_token(subject: str, session_id: str) -> str:
     expire = datetime.now(timezone.utc) + timedelta(
         minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES
     )
     return jwt.encode(
-        {"sub": subject, "exp": expire, "type": "access"},
+        {"sub": subject, "sid": session_id, "exp": expire, "type": "access"},
         settings.SECRET_KEY,
         algorithm=settings.ALGORITHM,
     )
 
-def create_refresh_token(subject: str) -> str:
+def create_refresh_token(subject: str, session_id: str) -> str:
     expire = datetime.now(timezone.utc) + timedelta(
         days=settings.REFRESH_TOKEN_EXPIRE_DAYS
     )
     return jwt.encode(
-        {"sub": subject, "exp": expire, "type": "refresh"},
+        {"sub": subject, "sid": session_id, "exp": expire, "type": "refresh"},
         settings.SECRET_KEY,
         algorithm = settings.ALGORITHM,
     )

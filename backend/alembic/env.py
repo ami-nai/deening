@@ -1,6 +1,8 @@
 from logging.config import fileConfig
 
-from sqlalchemy import engine_from_config
+from sqlalchemy import create_engine
+from sqlalchemy.engine import make_url
+from app.core.config import settings
 from sqlalchemy import pool
 
 from alembic import context
@@ -19,6 +21,9 @@ if config.config_file_name is not None:
 # from myapp import mymodel
 from app.core.database import Base
 from app.models.user import User
+from app.models.auth_session import AuthSession
+from app.models.prayer_log import PrayerLog, PrayerType
+from app.models.user_stats import UserStats
 target_metadata = Base.metadata
 # target_metadata = None
 
@@ -40,7 +45,7 @@ def run_migrations_offline() -> None:
     script output.
 
     """
-    url = config.get_main_option("sqlalchemy.url")
+    url = make_url(settings.DATABASE_URL).set(drivername="postgresql+psycopg2")
     context.configure(
         url=url,
         target_metadata=target_metadata,
@@ -59,9 +64,8 @@ def run_migrations_online() -> None:
     and associate a connection with the context.
 
     """
-    connectable = engine_from_config(
-        config.get_section(config.config_ini_section, {}),
-        prefix="sqlalchemy.",
+    connectable = create_engine(
+        make_url(settings.DATABASE_URL).set(drivername="postgresql+psycopg2"),
         poolclass=pool.NullPool,
     )
 

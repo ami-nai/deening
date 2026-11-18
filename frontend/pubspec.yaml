@@ -34,6 +34,9 @@ dependencies:
   # Utilities
   equatable: ^2.0.5
   flutter_svg: ^2.0.10
+  geolocator: ^14.0.2
+  flutter_timezone: ^5.1.0
+  intl: ^0.20.3
 
 dev_dependencies:
   flutter_test:

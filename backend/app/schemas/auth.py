@@ -36,6 +36,7 @@ class RegisterResponse(BaseModel):
     refresh_token: str
 
 class LoginRequest(BaseModel):
+    # Keep the existing API field for compatibility; accepts username or email.
     username: str
     password: str
 
@@ -44,7 +45,7 @@ class LoginRequest(BaseModel):
     def normalize_username(cls, v: str) -> str:
         v = v.strip()
         if not v:
-            raise ValueError("Username is required")
+            raise ValueError("Username or email is required")
         return v
 
 class TokenResponse(BaseModel):

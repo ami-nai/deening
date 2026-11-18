@@ -7,6 +7,37 @@ class SecureStorage {
   static const String _keyUsername = 'username';
 
   final FlutterSecureStorage _storage;
+  Future<void> _pendingWrite = Future.value();
+  int _sessionVersion = 0;
+  bool _signedOut = false;
+
+  int get sessionVersion => _sessionVersion;
+
+  Future<T> _serialize<T>(Future<T> Function() action) {
+    final result = _pendingWrite.then((_) => action());
+    _pendingWrite =
+        result.then<void>((_) {}, onError: (Object _, StackTrace __) {});
+    return result;
+  }
+
+  /// Serializing writes ensures logout wins over any already-running write.
+  Future<bool> saveSession({
+    required String accessToken,
+    required String refreshToken,
+    required int expectedVersion,
+    String? userId,
+    String? username,
+  }) =>
+      _serialize(() async {
+        if (expectedVersion != _sessionVersion) return false;
+        await saveAccessToken(accessToken);
+        await saveRefreshToken(refreshToken);
+        if (userId != null) await saveUserId(userId);
+        if (username != null) await saveUsername(username);
+        if (expectedVersion != _sessionVersion) return false;
+        _signedOut = false;
+        return true;
+      });
 
   SecureStorage({FlutterSecureStorage? storage})
       : _storage = storage ?? const FlutterSecureStorage();
@@ -16,7 +47,9 @@ class SecureStorage {
   }
 
   Future<String?> getAccessToken() async {
-    return await _storage.read(key: _keyAccessToken);
+    if (_signedOut) return null;
+    final token = await _storage.read(key: _keyAccessToken);
+    return _signedOut ? null : token;
   }
 
   Future<void> saveRefreshToken(String token) async {
@@ -24,7 +57,9 @@ class SecureStorage {
   }
 
   Future<String?> getRefreshToken() async {
-    return await _storage.read(key: _keyRefreshToken);
+    if (_signedOut) return null;
+    final token = await _storage.read(key: _keyRefreshToken);
+    return _signedOut ? null : token;
   }
 
   Future<void> saveUserId(String userId) async {
@@ -43,8 +78,20 @@ class SecureStorage {
     return await _storage.read(key: _keyUsername);
   }
 
-  Future<void> clearAll() async {
-    await _storage.deleteAll();
+  Future<void> clearAll() {
+    _sessionVersion++;
+    _signedOut = true;
+    return _serialize(() async {
+      // Delete only this app's session keys; preserve unrelated secure settings.
+      for (final key in [
+        _keyAccessToken,
+        _keyRefreshToken,
+        _keyUserId,
+        _keyUsername
+      ]) {
+        await _storage.delete(key: key);
+      }
+    });
   }
 
   Future<bool> hasAccessToken() async {

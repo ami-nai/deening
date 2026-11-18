@@ -1,17 +1,18 @@
 from fastapi import HTTPException, status
 from datetime import datetime, timedelta, timezone
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.security import(
     hash_password, verify_password, generate_recovery_code,
-    create_access_token, create_refresh_token
 )
 from app.core.email import send_recovery_email
 from app.core.config import settings
 from app.schemas.auth import RegisterRequest, LoginRequest
 from app.models.user import User
+from app.models.auth_session import AuthSession
+from app.services.session_service import issue_session
 
 async def register_user(body: RegisterRequest, db: AsyncSession) -> dict:
     
@@ -43,20 +44,19 @@ async def register_user(body: RegisterRequest, db: AsyncSession) -> dict:
         )
     await db.refresh(user)
     
-    return {
-        "username": user.username,
-        "access_token": create_access_token(str(user.id)),
-        "refresh_token": create_refresh_token(str(user.id)),
-    }
+    return await issue_session(user, db)
 
 async def login_user(body: LoginRequest, db: AsyncSession) -> dict:
-    result = await db.execute(select(User).where(User.username == body.username))
+    # Registration forbids @ in usernames, so the two namespaces are unambiguous.
+    identifier = body.username.strip()
+    lookup = (User.email == identifier.lower()) if '@' in identifier else (User.username == identifier)
+    result = await db.execute(select(User).where(lookup))
     user = result.scalar_one_or_none()
 
     if not user or not verify_password(body.password, user.password_hash):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Invalid username or password",
+            detail="Invalid username, email, or password",
         )
     if not user.is_active:
         raise HTTPException(
@@ -64,14 +64,10 @@ async def login_user(body: LoginRequest, db: AsyncSession) -> dict:
             detail="Account is inactive",
         )
     
-    return {
-        "username": user.username,
-        "access_token": create_access_token(str(user.id)),
-        "refresh_token": create_refresh_token(str(user.id)),
-    }
+    return await issue_session(user, db)
 
 async def send_recovery_code(email: str, db: AsyncSession) -> None:
-    result = await db.execute(select(User).where(User.email == email))
+    result = await db.execute(select(User).where(User.email == email.strip().lower()))
     user = result.scalar_one_or_none()
 
     #Always retun success - never reveal if email exists
@@ -87,7 +83,7 @@ async def send_recovery_code(email: str, db: AsyncSession) -> None:
     await send_recovery_email(email, code)
 
 async def reset_password(email: str, code: str, new_password: str, db: AsyncSession):
-    result = await db.execute(select(User).where(User.email == email))
+    result = await db.execute(select(User).where(User.email == email.strip().lower()))
     user = result.scalar_one_or_none()
 
     if not user or not user.recovery_code or not user.recovery_code_expires_at:
@@ -108,6 +104,9 @@ async def reset_password(email: str, code: str, new_password: str, db: AsyncSess
             detail="Invalid or expired code",
         )
     
+    await db.execute(update(AuthSession).where(AuthSession.user_id == user.id).values(
+        revoked_at=datetime.now(timezone.utc)
+    ))
     user.password_hash = hash_password(new_password)
     user.recovery_code = None
     user.recovery_code_expires_at = None

@@ -67,8 +67,8 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
     if (_passwordController.text.isEmpty) {
       setState(() => _passwordError = 'Password is required');
       isValid = false;
-    } else if (_passwordController.text.length < 6) {
-      setState(() => _passwordError = 'Password must be at least 6 characters');
+    } else if (_passwordController.text.length < 8) {
+      setState(() => _passwordError = 'Password must be at least 8 characters');
       isValid = false;
     }
 

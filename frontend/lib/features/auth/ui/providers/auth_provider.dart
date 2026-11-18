@@ -1,6 +1,8 @@
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
-import '../../../../core/api/api_client.dart';
+import 'package:dio/dio.dart';
+import '../../../../core/constants/api_constants.dart';
+import '../../../../core/api/session_events.dart';
+import '../../../../core/api/providers.dart';
 import '../../../../core/storage/secure_storage.dart';
 import '../../domain/entities/auth_entity.dart';
 import '../../domain/repositories/auth_repository.dart';
@@ -11,16 +13,6 @@ import '../../data/datasources/auth_remote_datasource.dart';
 import '../../data/repositories/auth_repository_impl.dart';
 
 part 'auth_provider.g.dart';
-
-// Provider for secure storage
-final secureStorageProvider = Provider<SecureStorage>((ref) {
-  return SecureStorage();
-});
-
-// Provider for API client
-final apiClientProvider = Provider<ApiClient>((ref) {
-  return ApiClient();
-});
 
 // Provider for remote data source
 final authRemoteDataSourceProvider = Provider<AuthRemoteDataSource>((ref) {
@@ -50,13 +42,34 @@ final recoverUseCaseProvider = Provider<RecoverUseCase>((ref) {
   return RecoverUseCase(repository: repository);
 });
 
+// Separate provider makes revocation independently testable.
+final revokeSessionProvider = Provider<Future<void> Function(String)>((ref) {
+  final client = ref.watch(apiClientProvider);
+  return (token) async {
+    await client.dio
+        .post(
+          ApiConstants.authLogout,
+          data: {'refresh_token': token},
+          options: Options(
+            extra: {'skipAuthRefresh': true, 'skipAuth': true},
+            sendTimeout: const Duration(seconds: 5),
+            receiveTimeout: const Duration(seconds: 5),
+          ),
+        )
+        .timeout(const Duration(seconds: 6));
+  };
+});
+
 // Auth state notifier
 @riverpod
 class AuthNotifier extends _$AuthNotifier {
   late SecureStorage _secureStorage;
+  Future<bool>? _logoutFuture;
+  String? _logoutToken;
 
   @override
   FutureOr<AuthEntity?> build() async {
+    ref.keepAlive();
     _secureStorage = ref.watch(secureStorageProvider);
     // Try to restore auth from storage
     return null;
@@ -67,6 +80,7 @@ class AuthNotifier extends _$AuthNotifier {
     required String password,
     String? email,
   }) async {
+    final version = _secureStorage.sessionVersion;
     state = const AsyncValue.loading();
     final usecase = ref.read(registerUseCaseProvider);
 
@@ -76,15 +90,23 @@ class AuthNotifier extends _$AuthNotifier {
       email: email,
     );
 
-    result.fold(
-      (failure) {
+    if (version != _secureStorage.sessionVersion) return;
+    await result.fold<Future<void>>(
+      (failure) async {
         state = AsyncValue.error(failure.message, StackTrace.current);
-        return null;
+        return;
       },
-      (auth) {
-        _saveAuth(auth);
-        state = AsyncValue.data(auth);
-        return null;
+      (auth) async {
+        try {
+          if (await _saveAuth(auth, version)) {
+            state = AsyncValue.data(auth);
+          }
+        } catch (error, stack) {
+          if (version != _secureStorage.sessionVersion) return;
+          await _secureStorage.clearAll();
+          state = AsyncValue.error(error, stack);
+        }
+        return;
       },
     );
   }
@@ -93,6 +115,7 @@ class AuthNotifier extends _$AuthNotifier {
     required String username,
     required String password,
   }) async {
+    final version = _secureStorage.sessionVersion;
     state = const AsyncValue.loading();
     final usecase = ref.read(loginUseCaseProvider);
 
@@ -101,35 +124,68 @@ class AuthNotifier extends _$AuthNotifier {
       password: password,
     );
 
-    result.fold(
-      (failure) {
+    if (version != _secureStorage.sessionVersion) return;
+    await result.fold<Future<void>>(
+      (failure) async {
         state = AsyncValue.error(failure.message, StackTrace.current);
-        return null;
+        return;
       },
-      (auth) {
-        _saveAuth(auth);
-        state = AsyncValue.data(auth);
-        return null;
+      (auth) async {
+        try {
+          if (await _saveAuth(auth, version)) {
+            state = AsyncValue.data(auth);
+          }
+        } catch (error, stack) {
+          if (version != _secureStorage.sessionVersion) return;
+          await _secureStorage.clearAll();
+          state = AsyncValue.error(error, stack);
+        }
+        return;
       },
     );
   }
 
   Future<void> recover({required String email}) async {
     final usecase = ref.read(recoverUseCaseProvider);
-    await usecase(email: email);
+    final result = await usecase(email: email);
+    result.fold((failure) => throw failure, (_) {});
   }
 
-  Future<void> logout() async {
+  /// Always ends the local session, even when the server is unreachable.
+  /// Returns whether server revocation was confirmed.
+  Future<bool> logout() {
+    return _logoutFuture ??= _logout().whenComplete(() => _logoutFuture = null);
+  }
+
+  Future<bool> _logout() async {
+    final revoke = ref.read(revokeSessionProvider);
+    _logoutToken ??= await _secureStorage.getRefreshToken();
+    final refreshToken = _logoutToken;
+    // If secure storage fails, propagate the error so the user can retry.
+    // Never report success while credentials may remain on disk.
     await _secureStorage.clearAll();
     state = const AsyncValue.data(null);
+    var revoked = refreshToken == null;
+    if (refreshToken != null) {
+      try {
+        await revoke(refreshToken);
+        revoked = true;
+      } catch (_) {
+        // Local logout must work offline. Server tokens expire normally.
+      }
+    }
+    _logoutToken = null;
+    notifySessionExpired();
+    return revoked;
   }
 
-  void _saveAuth(AuthEntity auth) {
-    _secureStorage.saveAccessToken(auth.accessToken);
-    _secureStorage.saveRefreshToken(auth.refreshToken);
-    _secureStorage.saveUserId(auth.id);
-    _secureStorage.saveUsername(auth.username);
+  Future<bool> _saveAuth(AuthEntity auth, int version) {
+    return _secureStorage.saveSession(
+      accessToken: auth.accessToken,
+      refreshToken: auth.refreshToken,
+      userId: auth.id,
+      username: auth.username,
+      expectedVersion: version,
+    );
   }
 }
-
-

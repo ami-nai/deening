@@ -7,6 +7,7 @@ from sqlalchemy import select
 from app.core.database import AsyncSessionLocal
 from app.core.security import decode_token
 from app.models.user import User
+from app.services.session_service import validate_session, token_ids
 
 bearer = HTTPBearer()
 
@@ -29,7 +30,8 @@ async def get_current_user(
             detail="Invalid or expired token",
         )
     
-    user_id = payload.get("sub")
+    await validate_session(payload, db)
+    user_id, _ = token_ids(payload)
     result = await db.execute(select(User).where(User.id == user_id))
     user = result.scalar_one_or_none() # returns exactly one User object or None (if not found), and error if more than one
 
