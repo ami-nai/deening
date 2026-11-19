@@ -10,13 +10,22 @@ class StatsScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final statsAsync = ref.watch(statsNotifierProvider);
     final monthDetailAsync = ref.watch(monthDetailProvider);
+    final monthKey = ref.watch(selectedMonthProvider);
 
-    final now = DateTime.now();
-    final monthKey = '${now.year}-${now.month.toString().padLeft(2, '0')}';
-    final monthName = DateFormat('MMMM yyyy').format(now);
-    final daysInMonth = DateTime(now.year, now.month + 1, 0).day;
+    final parts = monthKey.split('-');
+    final year = int.parse(parts[0]);
+    final month = int.parse(parts[1]);
+    final monthName = DateFormat('MMMM yyyy').format(DateTime(year, month));
+    final shortMonthName =
+        DateFormat('MMM yyyy').format(DateTime(year, month));
+    final daysInMonth = DateTime(year, month + 1, 0).day;
+
+    final detail = monthDetailAsync.valueOrNull;
+    final prayedThisMonth = detail?.days.values
+        .expand((prayers) => prayers.values)
+        .where((done) => done)
+        .length;
 
     return Scaffold(
       backgroundColor: const Color(0xFF200F40),
@@ -25,31 +34,88 @@ class StatsScreen extends ConsumerWidget {
           children: [
             // Header
             Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
               child: Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  Text(
-                    monthName,
-                    style: const TextStyle(
-                      color: Colors.white,
-                      fontSize: 22,
-                      fontFamily: 'Inter',
-                      fontWeight: FontWeight.w400,
-                    ),
+                  IconButton(
+                    onPressed: () => ref
+                        .read(selectedMonthProvider.notifier)
+                        .state = _shiftMonth(monthKey, -1),
+                    icon: const Icon(Icons.chevron_left, color: Colors.white),
+                    tooltip: 'Previous month',
+                    visualDensity: VisualDensity.compact,
+                    constraints: const BoxConstraints.tightFor(
+                        width: 36, height: 36),
+                    padding: EdgeInsets.zero,
                   ),
-                  statsAsync.when(
-                    data: (s) => Text(
-                      '${s.totalPrayed}/${daysInMonth * 5}',
-                      style: const TextStyle(
-                        color: Colors.white70,
-                        fontSize: 14,
-                        fontFamily: 'Inter',
-                        fontWeight: FontWeight.w400,
+                  Expanded(
+                    child: Center(
+                      child: LayoutBuilder(
+                        builder: (context, constraints) {
+                          final compact = constraints.maxWidth < 200;
+                          return InkWell(
+                            onTap: () => _pickMonth(context, ref, monthKey),
+                            borderRadius: BorderRadius.circular(8),
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 4, vertical: 4),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Flexible(
+                                    child: Text(
+                                      compact ? shortMonthName : monthName,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(
+                                        color: Colors.white,
+                                        fontSize: 20,
+                                        fontFamily: 'Inter',
+                                        fontWeight: FontWeight.w400,
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 4),
+                                  const Icon(
+                                      Icons.keyboard_arrow_down_rounded,
+                                      color: Colors.white70,
+                                      size: 20),
+                                ],
+                              ),
+                            ),
+                          );
+                        },
                       ),
                     ),
-                    loading: () => const SizedBox(width: 60),
-                    error: (_, __) => const SizedBox(width: 60),
+                  ),
+                  IconButton(
+                    onPressed: () => ref
+                        .read(selectedMonthProvider.notifier)
+                        .state = _shiftMonth(monthKey, 1),
+                    icon: const Icon(Icons.chevron_right, color: Colors.white),
+                    tooltip: 'Next month',
+                    visualDensity: VisualDensity.compact,
+                    constraints: const BoxConstraints.tightFor(
+                        width: 36, height: 36),
+                    padding: EdgeInsets.zero,
+                  ),
+                  IconButton(
+                    onPressed: () => ref
+                        .read(statsLevelGridProvider.notifier)
+                        .state = !ref.read(statsLevelGridProvider),
+                    icon: Icon(
+                      ref.watch(statsLevelGridProvider)
+                          ? Icons.grid_on_rounded
+                          : Icons.bar_chart_rounded,
+                      color: Colors.white,
+                    ),
+                    tooltip: ref.watch(statsLevelGridProvider)
+                        ? 'Show prayer grid'
+                        : 'Show fill graph',
+                    visualDensity: VisualDensity.compact,
+                    constraints: const BoxConstraints.tightFor(
+                        width: 36, height: 36),
+                    padding: EdgeInsets.zero,
                   ),
                 ],
               ),
@@ -58,13 +124,29 @@ class StatsScreen extends ConsumerWidget {
             // Progress indicator
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 24),
-              child: statsAsync.when(
-                data: (s) => _ProgressBar(
-                  progress: (s.totalPrayed / (daysInMonth * 5)).clamp(0.0, 1.0),
-                ),
-                loading: () => const SizedBox(height: 6),
-                error: (_, __) => const SizedBox(height: 6),
-              ),
+              child: prayedThisMonth == null
+                  ? const SizedBox(height: 6)
+                  : Column(
+                      children: [
+                        _ProgressBar(
+                          progress: (prayedThisMonth / (daysInMonth * 5))
+                              .clamp(0.0, 1.0),
+                        ),
+                        const SizedBox(height: 6),
+                        Align(
+                          alignment: Alignment.centerRight,
+                          child: Text(
+                            '$prayedThisMonth/${daysInMonth * 5}',
+                            style: const TextStyle(
+                              color: Colors.white70,
+                              fontSize: 13,
+                              fontFamily: 'Inter',
+                              fontWeight: FontWeight.w400,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
             ),
 
             const SizedBox(height: 16),
@@ -78,15 +160,168 @@ class StatsScreen extends ConsumerWidget {
                 error: (e, _) => Center(
                   child: Text('Error: $e', style: const TextStyle(color: Colors.white)),
                 ),
-                data: (detail) => _CalendarGrid(
-                  detail: detail,
-                  year: now.year,
-                  month: now.month,
-                  daysInMonth: daysInMonth,
+                data: (detail) => LayoutBuilder(
+                  builder: (context, constraints) => SingleChildScrollView(
+                    child: ConstrainedBox(
+                      constraints:
+                          BoxConstraints(minHeight: constraints.maxHeight),
+                      child: Align(
+                        alignment: Alignment.bottomCenter,
+                        child: _CalendarGrid(
+                          detail: detail,
+                          year: year,
+                          month: month,
+                          daysInMonth: daysInMonth,
+                          levelView: ref.watch(statsLevelGridProvider),
+                        ),
+                      ),
+                    ),
+                  ),
                 ),
               ),
             ),
           ],
+        ),
+      ),
+    );
+  }
+
+  String _shiftMonth(String key, int delta) {
+    final parts = key.split('-');
+    var year = int.parse(parts[0]);
+    var month = int.parse(parts[1]) + delta;
+    if (month < 1) {
+      month = 12;
+      year -= 1;
+    } else if (month > 12) {
+      month = 1;
+      year += 1;
+    }
+    return '$year-${month.toString().padLeft(2, '0')}';
+  }
+
+  Future<void> _pickMonth(
+      BuildContext context, WidgetRef ref, String currentKey) async {
+    final parts = currentKey.split('-');
+    final picked = await showDialog<String>(
+      context: context,
+      builder: (context) => _MonthPickerDialog(
+        initialYear: int.parse(parts[0]),
+        initialMonth: int.parse(parts[1]),
+      ),
+    );
+    if (picked != null) {
+      ref.read(selectedMonthProvider.notifier).state = picked;
+    }
+  }
+}
+
+class _MonthPickerDialog extends StatefulWidget {
+  final int initialYear;
+  final int initialMonth;
+
+  const _MonthPickerDialog({
+    required this.initialYear,
+    required this.initialMonth,
+  });
+
+  @override
+  State<_MonthPickerDialog> createState() => _MonthPickerDialogState();
+}
+
+class _MonthPickerDialogState extends State<_MonthPickerDialog> {
+  late int _year = widget.initialYear;
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      backgroundColor: const Color(0xFF2B1552),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+      contentPadding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+      content: SizedBox(
+        width: 280,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                IconButton(
+                  onPressed: () => setState(() => _year -= 1),
+                  icon: const Icon(Icons.chevron_left, color: Colors.white),
+                  tooltip: 'Previous year',
+                ),
+                Text(
+                  '$_year',
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 18,
+                    fontFamily: 'Inter',
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                IconButton(
+                  onPressed: () => setState(() => _year += 1),
+                  icon: const Icon(Icons.chevron_right, color: Colors.white),
+                  tooltip: 'Next year',
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            GridView.count(
+              crossAxisCount: 3,
+              shrinkWrap: true,
+              mainAxisSpacing: 8,
+              crossAxisSpacing: 8,
+              childAspectRatio: 2.1,
+              physics: const NeverScrollableScrollPhysics(),
+              children: [
+                for (var m = 1; m <= 12; m++)
+                  _MonthTile(
+                    label: DateFormat('MMM').format(DateTime(_year, m)),
+                    selected: _year == widget.initialYear &&
+                        m == widget.initialMonth,
+                    onTap: () => Navigator.pop(
+                        context, '$_year-${m.toString().padLeft(2, '0')}'),
+                  ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _MonthTile extends StatelessWidget {
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  const _MonthTile({
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: selected ? const Color(0xFF00E5A0) : Colors.white12,
+      borderRadius: BorderRadius.circular(10),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(10),
+        child: Center(
+          child: Text(
+            label,
+            style: TextStyle(
+              color: selected ? Colors.black : Colors.white,
+              fontSize: 13,
+              fontFamily: 'Inter',
+              fontWeight: FontWeight.w500,
+            ),
+          ),
         ),
       ),
     );
@@ -125,12 +360,14 @@ class _CalendarGrid extends StatelessWidget {
   final int year;
   final int month;
   final int daysInMonth;
+  final bool levelView;
 
   const _CalendarGrid({
     required this.detail,
     required this.year,
     required this.month,
     required this.daysInMonth,
+    required this.levelView,
   });
 
   @override
@@ -141,27 +378,39 @@ class _CalendarGrid extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 20),
       child: Container(
-        decoration: BoxDecoration(
-          color: const Color(0xFFE2FFF2),
-          borderRadius: BorderRadius.circular(24),
+        decoration: const BoxDecoration(
+          color: Color(0xFFE2FFF2),
+          borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
         ),
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
+        padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 20),
         child: Column(
+          mainAxisSize: MainAxisSize.min,
+          mainAxisAlignment: MainAxisAlignment.center,
           children: [
             // Header row: empty corner + prayer initials
-            _HeaderRow(prayerLabels: prayerLabels),
-            const SizedBox(height: 8),
+            levelView
+                ? const _LevelHeaderRow()
+                : const _HeaderRow(prayerLabels: prayerLabels),
+            const SizedBox(height: 6),
+            Container(height: 1, color: Colors.black12),
+            const SizedBox(height: 4),
             // Scrollable list of day rows - fits all days without scrolling
-            ListView.separated(
+            ListView.builder(
               shrinkWrap: true,
               physics: const NeverScrollableScrollPhysics(),
               itemCount: daysInMonth,
-              separatorBuilder: (_, __) => const SizedBox(height: 4),
               itemBuilder: (context, index) {
                 final day = index + 1;
                 final dateStr =
                     '$year-${month.toString().padLeft(2, '0')}-${day.toString().padLeft(2, '0')}';
                 final prayersForDay = detail.getPrayersForDate(dateStr);
+                if (levelView) {
+                  return _LevelRow(
+                    day: day,
+                    prayersForDay: prayersForDay,
+                    prayerOrder: prayerOrder,
+                  );
+                }
                 return _DayRow(
                   day: day,
                   prayersForDay: prayersForDay,
@@ -176,6 +425,113 @@ class _CalendarGrid extends StatelessWidget {
   }
 }
 
+/// Header for the level view: five ascending level marks.
+class _LevelHeaderRow extends StatelessWidget {
+  const _LevelHeaderRow();
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      children: [
+        Container(
+          width: 32,
+          height: 20,
+          decoration: const BoxDecoration(
+            border: Border(right: BorderSide(color: Colors.black12)),
+          ),
+        ),
+        ...List.generate(5, (index) {
+          final width = 5.0 + index * 1.5;
+          final height = 6.0 + index * 3.0;
+          return Expanded(
+            child: SizedBox(
+              height: 20,
+              child: Align(
+                alignment: Alignment.bottomCenter,
+                child: Container(
+                  width: width,
+                  height: height,
+                  decoration: BoxDecoration(
+                    color: Colors.black.withValues(
+                      alpha: 0.4 + index * 0.12,
+                    ),
+                    borderRadius: BorderRadius.circular(1.5),
+                  ),
+                ),
+              ),
+            ),
+          );
+        }),
+      ],
+    );
+  }
+}
+
+/// Level view of one day: [prayedCount] filled dots followed by lighter
+/// placeholders, so each row reads as a bar from the left.
+class _LevelRow extends StatelessWidget {
+  final int day;
+  final Map<String, bool> prayersForDay;
+  final List<String> prayerOrder;
+
+  const _LevelRow({
+    required this.day,
+    required this.prayersForDay,
+    required this.prayerOrder,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final prayed = prayerOrder
+        .where((prayer) => prayersForDay[prayer] ?? false)
+        .length;
+
+    return Row(
+      children: [
+        Container(
+          width: 32,
+          height: 18,
+          alignment: Alignment.center,
+          decoration: const BoxDecoration(
+            border: Border(right: BorderSide(color: Colors.black12)),
+          ),
+          child: Text(
+            '$day',
+            textAlign: TextAlign.center,
+            style: const TextStyle(
+              color: Colors.black,
+              fontSize: 11,
+              fontFamily: 'Inter',
+              fontWeight: FontWeight.w500,
+            ),
+          ),
+        ),
+        ...List.generate(prayerOrder.length, (index) {
+          final filled = index < prayed;
+          return Expanded(
+            child: SizedBox(
+              height: 18,
+              child: Center(
+                child: Container(
+                  width: 14,
+                  height: 14,
+                  decoration: BoxDecoration(
+                    color: filled
+                        ? const Color(0xFF12261C)
+                        : const Color(0xFF12261C)
+                            .withValues(alpha: 0.12),
+                    shape: BoxShape.circle,
+                  ),
+                ),
+              ),
+            ),
+          );
+        }),
+      ],
+    );
+  }
+}
+
 class _HeaderRow extends StatelessWidget {
   final List<String> prayerLabels;
 
@@ -186,17 +542,11 @@ class _HeaderRow extends StatelessWidget {
     return Row(
       children: [
         // Empty corner for day number column
-        SizedBox(
-          width: 28,
-          child: Text(
-            '',
-            textAlign: TextAlign.center,
-            style: const TextStyle(
-              color: Colors.black,
-              fontSize: 9,
-              fontFamily: 'Inter',
-              fontWeight: FontWeight.w500,
-            ),
+        Container(
+          width: 32,
+          height: 20,
+          decoration: const BoxDecoration(
+            border: Border(right: BorderSide(color: Colors.black12)),
           ),
         ),
         // Prayer initials
@@ -205,10 +555,10 @@ class _HeaderRow extends StatelessWidget {
                 child: Text(
                   label,
                   style: const TextStyle(
-                    color: Colors.black54,
-                    fontSize: 10,
+                    color: Colors.black87,
+                    fontSize: 12,
                     fontFamily: 'Inter',
-                    fontWeight: FontWeight.w500,
+                    fontWeight: FontWeight.w700,
                   ),
                 ),
               ),
@@ -234,8 +584,13 @@ class _DayRow extends StatelessWidget {
     return Row(
       children: [
         // Day number
-        SizedBox(
-          width: 28,
+        Container(
+          width: 32,
+          height: 18,
+          alignment: Alignment.center,
+          decoration: const BoxDecoration(
+            border: Border(right: BorderSide(color: Colors.black12)),
+          ),
           child: Text(
             '$day',
             textAlign: TextAlign.center,
@@ -249,9 +604,12 @@ class _DayRow extends StatelessWidget {
         ),
         // Prayer circles
         ...prayerOrder.map((prayer) => Expanded(
-              child: Center(
-                child: _PrayerDot(
-                  isDone: prayersForDay[prayer] ?? false,
+              child: SizedBox(
+                height: 18,
+                child: Center(
+                  child: _PrayerDot(
+                    isDone: prayersForDay[prayer] ?? false,
+                  ),
                 ),
               ),
             )),

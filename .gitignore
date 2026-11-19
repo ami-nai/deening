@@ -26,6 +26,9 @@ frontend/.env
 .env
 .env.local
 
+# Command Code agent state
+.commandcode/
+
 # IDE
 .idea/
 *.swp

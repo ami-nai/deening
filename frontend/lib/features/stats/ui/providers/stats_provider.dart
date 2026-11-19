@@ -1,3 +1,4 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 import '../../../../core/api/providers.dart';
 import '../../data/datasources/stats_remote_datasource.dart';
@@ -21,6 +22,10 @@ final statsRepositoryProvider = Provider<StatsRepository>((ref) {
 final getStatsUseCaseProvider = Provider<GetStatsUseCase>((ref) {
   return GetStatsUseCase(repository: ref.watch(statsRepositoryProvider));
 });
+
+/// How the monthly grid is drawn: one dot per prayer (false), or a
+/// left-to-right fill of each day's prayed count (true).
+final statsLevelGridProvider = StateProvider<bool>((ref) => false);
 
 @riverpod
 class StatsNotifier extends _$StatsNotifier {

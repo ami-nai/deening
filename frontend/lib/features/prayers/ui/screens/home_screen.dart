@@ -111,6 +111,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
               _Header(
                 monthLabel: DateFormat('MMMM yyyy').format(now),
                 onBack: context.canPop() ? () => context.pop() : null,
+                onLogout: _loggingOut ? null : _logout,
               ),
               Expanded(
                 child: LayoutBuilder(
@@ -124,6 +125,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                         total: total,
                         goal: goal,
                         progress: progress,
+                        onTap: () => context.push('/stats'),
                       ),
                     );
                   },
@@ -135,9 +137,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                 flags: prayerFlags,
                 currentPrayer: status?.currentPrayer,
               ),
-              const SizedBox(height: 22),
-              _LogoutButton(busy: _loggingOut, onTap: _logout),
-              const SizedBox(height: 10),
+              const SizedBox(height: 44),
             ],
           ),
         ),
@@ -149,8 +149,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
 class _Header extends StatelessWidget {
   final String monthLabel;
   final VoidCallback? onBack;
+  final VoidCallback? onLogout;
 
-  const _Header({required this.monthLabel, this.onBack});
+  const _Header({required this.monthLabel, this.onBack, this.onLogout});
 
   @override
   Widget build(BuildContext context) {
@@ -184,27 +185,12 @@ class _Header extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(height: 4),
-                InkWell(
-                  onTap: () => context.push('/stats'),
-                  borderRadius: BorderRadius.circular(8),
-                  child: Padding(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(
-                          monthLabel,
-                          style: const TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w500,
-                            color: _muted,
-                          ),
-                        ),
-                        const Icon(Icons.keyboard_arrow_down_rounded,
-                            size: 15, color: _muted),
-                      ],
-                    ),
+                Text(
+                  monthLabel,
+                  style: const TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w500,
+                    color: _muted,
                   ),
                 ),
               ],
@@ -215,17 +201,50 @@ class _Header extends StatelessWidget {
             height: 40,
             child: Align(
               alignment: Alignment.centerRight,
-              child: Material(
-                color: _ink,
-                shape: const CircleBorder(),
-                child: InkWell(
-                  customBorder: const CircleBorder(),
-                  onTap: () => context.push('/stats'),
-                  child: const SizedBox(
+              child: PopupMenuButton<String>(
+                enabled: onLogout != null,
+                tooltip: 'Menu',
+                offset: const Offset(0, 44),
+                color: Colors.white,
+                elevation: 0,
+                surfaceTintColor: Colors.transparent,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(14),
+                  side: const BorderSide(color: Color(0xFFE3EBF6)),
+                ),
+                onSelected: (value) {
+                  if (value == 'logout') onLogout?.call();
+                },
+                itemBuilder: (context) => const [
+                  PopupMenuItem<String>(
+                    value: 'logout',
+                    child: Row(
+                      children: [
+                        Icon(Icons.logout_rounded, size: 18, color: _ink),
+                        SizedBox(width: 10),
+                        Text(
+                          'Log out',
+                          style: TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w500,
+                            color: _ink,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+                child: Material(
+                  color: _ink,
+                  shape: const CircleBorder(),
+                  child: SizedBox(
                     width: 34,
                     height: 34,
-                    child: Icon(Icons.insights_rounded,
-                        color: Colors.white, size: 18),
+                    child: Icon(
+                      Icons.menu_rounded,
+                      color: onLogout == null ? Colors.white54 : Colors.white,
+                      size: 18,
+                    ),
                   ),
                 ),
               ),
@@ -242,94 +261,100 @@ class _StatGauge extends StatelessWidget {
   final int total;
   final int goal;
   final double progress;
+  final VoidCallback onTap;
 
   const _StatGauge({
     required this.size,
     required this.total,
     required this.goal,
     required this.progress,
+    required this.onTap,
   });
 
   @override
   Widget build(BuildContext context) {
     final inner = size * 0.76;
-    return SizedBox(
-      width: size,
-      height: size,
-      child: CustomPaint(
-        painter: _GaugePainter(
-          progress: progress,
-          minLabel: '0',
-          maxLabel: '$goal',
-        ),
-        child: Center(
-          child: Container(
-            width: inner,
-            height: inner,
-            decoration: const BoxDecoration(
-              shape: BoxShape.circle,
-              color: Colors.white,
-              boxShadow: [
-                BoxShadow(
-                  color: Color(0x264A86C7),
-                  blurRadius: 36,
-                  spreadRadius: 2,
-                ),
-              ],
-            ),
-            child: Padding(
-              padding: EdgeInsets.symmetric(horizontal: inner * 0.12),
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  FittedBox(
-                    fit: BoxFit.scaleDown,
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          '$total',
-                          style: TextStyle(
-                            fontSize: inner * 0.34,
-                            fontWeight: FontWeight.w600,
-                            color: _ink,
-                            height: 1,
-                            letterSpacing: -1.5,
-                          ),
-                        ),
-                        Padding(
-                          padding: EdgeInsets.only(top: inner * 0.05),
-                          child: Text(
-                            ' / $goal',
-                            style: TextStyle(
-                              fontSize: inner * 0.1,
-                              fontWeight: FontWeight.w600,
-                              color: _muted,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  SizedBox(height: inner * 0.07),
-                  Text(
-                    'Prayers',
-                    style: TextStyle(
-                      fontSize: inner * 0.075,
-                      fontWeight: FontWeight.w500,
-                      color: const Color(0xFF5C6679),
-                    ),
-                  ),
-                  Text(
-                    'this month',
-                    style: TextStyle(
-                      fontSize: inner * 0.075,
-                      fontWeight: FontWeight.w500,
-                      color: const Color(0xFF5C6679),
-                    ),
+    return GestureDetector(
+      onTap: onTap,
+      behavior: HitTestBehavior.opaque,
+      child: SizedBox(
+        width: size,
+        height: size,
+        child: CustomPaint(
+          painter: _GaugePainter(
+            progress: progress,
+            minLabel: '0',
+            maxLabel: '$goal',
+          ),
+          child: Center(
+            child: Container(
+              width: inner,
+              height: inner,
+              decoration: const BoxDecoration(
+                shape: BoxShape.circle,
+                color: Colors.white,
+                boxShadow: [
+                  BoxShadow(
+                    color: Color(0x264A86C7),
+                    blurRadius: 36,
+                    spreadRadius: 2,
                   ),
                 ],
+              ),
+              child: Padding(
+                padding: EdgeInsets.symmetric(horizontal: inner * 0.12),
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            '$total',
+                            style: TextStyle(
+                              fontSize: inner * 0.34,
+                              fontWeight: FontWeight.w600,
+                              color: _ink,
+                              height: 1,
+                              letterSpacing: -1.5,
+                            ),
+                          ),
+                          Padding(
+                            padding: EdgeInsets.only(top: inner * 0.05),
+                            child: Text(
+                              ' / $goal',
+                              style: TextStyle(
+                                fontSize: inner * 0.1,
+                                fontWeight: FontWeight.w600,
+                                color: _muted,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    SizedBox(height: inner * 0.07),
+                    Text(
+                      'Prayers',
+                      style: TextStyle(
+                        fontSize: inner * 0.075,
+                        fontWeight: FontWeight.w500,
+                        color: const Color(0xFF5C6679),
+                      ),
+                    ),
+                    Text(
+                      'this month',
+                      style: TextStyle(
+                        fontSize: inner * 0.075,
+                        fontWeight: FontWeight.w500,
+                        color: const Color(0xFF5C6679),
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ),
           ),
@@ -562,13 +587,6 @@ class _PrayerCard extends StatelessWidget {
             border: isCurrent && !prayed
                 ? Border.all(color: const Color(0xFF9ACBF3), width: 1.4)
                 : null,
-            boxShadow: const [
-              BoxShadow(
-                color: Color(0x140E2E5C),
-                blurRadius: 14,
-                offset: Offset(0, 6),
-              ),
-            ],
           ),
           child: Padding(
             padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 2),
@@ -593,72 +611,6 @@ class _PrayerCard extends StatelessWidget {
                 ),
               ],
             ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _LogoutButton extends StatelessWidget {
-  final bool busy;
-  final VoidCallback onTap;
-
-  const _LogoutButton({required this.busy, required this.onTap});
-
-  @override
-  Widget build(BuildContext context) {
-    return Center(
-      child: InkWell(
-        onTap: busy ? null : onTap,
-        borderRadius: BorderRadius.circular(40),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 4),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Container(
-                width: 58,
-                height: 58,
-                decoration: const BoxDecoration(
-                  shape: BoxShape.circle,
-                  gradient: LinearGradient(
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight,
-                    colors: [_accentStart, _accentEnd],
-                  ),
-                  boxShadow: [
-                    BoxShadow(
-                      color: Color(0x4D57AAF3),
-                      blurRadius: 18,
-                      offset: Offset(0, 8),
-                    ),
-                  ],
-                ),
-                child: busy
-                    ? const Center(
-                        child: SizedBox(
-                          width: 20,
-                          height: 20,
-                          child: CircularProgressIndicator(
-                            strokeWidth: 2,
-                            color: Colors.white,
-                          ),
-                        ),
-                      )
-                    : const Icon(Icons.power_settings_new_rounded,
-                        color: Colors.white, size: 24),
-              ),
-              const SizedBox(height: 8),
-              Text(
-                busy ? 'Logging out…' : 'Log out',
-                style: const TextStyle(
-                  fontSize: 11,
-                  fontWeight: FontWeight.w500,
-                  color: Color(0xFF8B96AA),
-                ),
-              ),
-            ],
           ),
         ),
       ),
