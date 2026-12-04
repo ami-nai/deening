@@ -1,6 +1,6 @@
 # Deening — Feature Status
 
-Last updated: 2026-11-18
+Last updated: 2026-11-20
 
 This document tracks what is implemented, what is partially implemented, and what remains.
 
@@ -101,7 +101,7 @@ This document tracks what is implemented, what is partially implemented, and wha
 
 ### Partial
 
-- Home screen is still a placeholder list of navigation buttons, not a real dashboard.
+- Home has a monthly progress gauge, current streak, prayer cards, and logout menu. Its count follows the backend current month independently of the Stats selection.
 - Prayer grid screen can only log/unlog Fazr for today; other marking happens through the individual prayer screens.
 - Logging and unlogging now invalidate monthly counts, month detail, daily status, and stats. Counts are refetched so duplicate requests cannot inflate the local count.
 - `daily_prayer_row.dart` and `prayer_grid_widget.dart` are empty placeholder files.
@@ -128,7 +128,7 @@ This document tracks what is implemented, what is partially implemented, and wha
 - Current prayer window calculated from location and timezone.
 - Today's status includes the current prayer.
 - Users can store latitude, longitude, and timezone.
-- App syncs GPS location and timezone on startup when a token exists.
+- App syncs GPS location and timezone after the first frame and after sign-in. Location acquisition is bounded and never delays startup.
 - Router can redirect to the current prayer screen once per session.
 
 ### Partial
@@ -167,8 +167,8 @@ This document tracks what is implemented, what is partially implemented, and wha
 ### Partial
 
 - Stats screen displays only total prayers; current and longest streaks are fetched but not shown.
-- Stats screen is hardcoded to the current month.
-- The stats grid uses `monthDetailProvider`, which depends on `selectedMonthProvider`, but the stats screen has no month navigation.
+- Stats supports month navigation and a month/year picker.
+- Stats offers prayer-grid and level views for the selected month.
 - Statistics now invalidate after logging or unlogging.
 - Error and loading states are minimal.
 
@@ -336,3 +336,33 @@ curl http://127.0.0.1:8000/api/v1/stats \
 - Client session writes are serialized and versioned so delayed refresh/login responses cannot restore a logged-out session.
 - Offline logout cannot revoke tokens on the server; server sessions remain valid until expiry or later revocation. The app reports this explicitly.
 - Rebuild/reinstall the Flutter app to receive the homepage button.
+
+## Review fixes (2026-11-20)
+
+- Prayer marking fetches the backend date immediately before writing and returns home safely even from a root/redirected prayer route.
+- Foreground status refresh runs every minute and on app resume; timers stop while the app is inactive.
+- The home monthly total is independent of lifetime stats and the month selected in Stats.
+- Registration validates through the Form and displays backend failures with retry support.
+- Location sync runs after rendering, with bounded GPS acquisition, and refreshes prayer status after a successful update.
+
+### After-midnight Isha date correction (2026-11-21)
+
+- Before Fajr, active Isha marking and the automatic prompt use the previous local prayer date and its marked status. Calendar history and monthly totals retain calendar dates.
+- The actual marking timestamp remains separate; existing saved logs are not rewritten. No date label is added to the prayer screen.
+
+- Follow-up: all five home cards and their marking actions share the active prayer day, switching together at Fajr. Before Fajr, Fajr/Zuhr/Asr/Maghrib also show and mark the previous day.
+
+### Location refresh and manual city (2026-11-21)
+
+- Saved server location remains available immediately at startup. Automatic GPS checks run on launch/sign-in/resume when the last successful check is at least six hours old, or the device timezone changed.
+- Changes of at least 5 km, timezone changes, and explicit refreshes update the backend. Failed checks retain the saved location and back off for 15 minutes; automatic retries do not repeatedly request permission.
+- Home menu → Location offers an explicit refresh and city search. Manual city selection persists per account on this device and pauses automatic updates until the user chooses automatic location again.
+- Coordinates and timezone update together. Backend timezone validation rejects unknown IANA names. No background location tracking or new device permissions were added.
+- City search requires internet and uses Open-Meteo/GeoNames. GPS refresh and search failures remain retryable without clearing saved settings.
+
+### Prayer routing and regional date boundaries (2026-11-25)
+
+- Automatic entry fetches fresh prayer status. Automatically opened prayer screens follow refreshed status after resume, periodic refresh, and location updates; manually chosen screens remain untouched.
+- Solar schedules align to the requested local date near the international date line. Active prayers are selected by absolute timestamps across adjacent days, preserving DST and after-midnight prayer dates.
+- Unsupported polar calculations return no automatic prayer instead of guessing or breaking history. The calculation method remains Muslim World League; local authority/madhab settings and polar estimation rules are not yet configurable.
+- Regression coverage includes Dhaka, New York, London, Sydney, Kathmandu, Kiritimati and Apia, exact prayer starts, Fajr rollover and DST dates.

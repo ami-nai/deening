@@ -50,3 +50,11 @@ the hosted service is available, independently of the development computer.
 
 Hosting account, budget, public hostname, deployment, and device verification
 are still required; these files do not create cloud resources.
+
+### City search provider
+
+The authenticated `/api/v1/users/locations/search?q=...` endpoint uses Open-Meteo geocoding with an eight-second timeout. It sends the entered city name, not account identifiers or saved coordinates. Results include a validated IANA timezone.
+
+`GEOCODING_URL` defaults to `https://geocoding-api.open-meteo.com/v1/search`. For commercial use, configure the provider's customer endpoint and `GEOCODING_API_KEY` according to the [Open-Meteo geocoding documentation](https://open-meteo.com/en/docs/geocoding-api). The frontend includes Open-Meteo/GeoNames attribution. Existing saved locations and GPS updates do not depend on city search availability.
+
+Location mode/freshness is stored per account on each device; the account's coordinates/timezone remain on the backend. Multiple devices signed into the same account share the last saved server location.

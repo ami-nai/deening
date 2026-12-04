@@ -8,6 +8,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:frontend/core/api/providers.dart';
 import 'package:frontend/app.dart';
+import 'package:frontend/core/location/location_sync.dart';
 import 'package:frontend/features/prayers/ui/providers/prayer_provider.dart';
 import 'package:frontend/features/prayers/domain/entities/prayer_status_entity.dart';
 import 'package:frontend/features/prayers/domain/entities/month_detail_entity.dart';
@@ -193,6 +194,7 @@ void main() {
     await tester.pumpWidget(ProviderScope(overrides: [
       secureStorageProvider.overrideWithValue(storage),
       revokeSessionProvider.overrideWithValue((_) async {}),
+      locationSyncProvider.overrideWithValue(() async => false),
       prayerStatusProvider.overrideWith((ref) async => const PrayerStatusEntity(
           date: '2026-11-18', prayers: {}, currentPrayer: null)),
       monthDetailProvider.overrideWith((ref) async {
@@ -209,14 +211,14 @@ void main() {
     container.read(prayerRedirectShownProvider.notifier).state = true;
     await container.read(authNotifierProvider.notifier).logout();
     await tester.pumpAndSettle();
-    expect(find.text('Welcome Back'), findsOneWidget);
+    expect(find.text('Sign in'), findsOneWidget);
     await container.read(monthDetailProvider.future);
     expect(detailFetches, 2);
     expect(container.read(selectedMonthProvider), isNot('2020-01'));
     expect(container.read(prayerRedirectShownProvider), false);
     router.go('/stats');
     await tester.pumpAndSettle();
-    expect(find.text('Welcome Back'), findsOneWidget);
+    expect(find.text('Sign in'), findsOneWidget);
     expect(router.canPop(), false);
   });
 

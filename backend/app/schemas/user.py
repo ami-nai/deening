@@ -1,3 +1,5 @@
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
 from pydantic import BaseModel, Field, field_validator
 
 
@@ -16,4 +18,14 @@ class LocationUpdateRequest(BaseModel):
             return None
         if len(v) > 64:
             raise ValueError("Timezone is too long")
+        try:
+            ZoneInfo(v)
+        except (ZoneInfoNotFoundError, ValueError):
+            raise ValueError("Unknown timezone")
         return v
+
+
+class LocationResponse(BaseModel):
+    latitude: float | None
+    longitude: float | None
+    timezone: str

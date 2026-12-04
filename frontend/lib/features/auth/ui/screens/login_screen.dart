@@ -2,11 +2,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../../../shared/theme/app_colors.dart';
-import '../../../../shared/theme/text_styles.dart';
-import '../../../../shared/widgets/custom_button.dart';
 import '../../../../shared/widgets/custom_text_field.dart';
 import '../../../../shared/widgets/loading_overlay.dart';
 import '../providers/auth_provider.dart';
+import '../widgets/auth_icons.dart';
+import '../widgets/auth_shell.dart';
 
 class LoginScreen extends ConsumerStatefulWidget {
   const LoginScreen({super.key});
@@ -67,99 +67,68 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
       );
     });
 
-    return Scaffold(
-      body: LoadingOverlay(
-        isLoading: isLoading,
-        child: SingleChildScrollView(
-          child: Form(
-            key: _formKey,
-            child: Padding(
-              padding: const EdgeInsets.all(24),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  SizedBox(height: MediaQuery.of(context).size.height * 0.1),
-                  Text(
-                    'Welcome Back',
-                    style: TextStyles.displaySmall.copyWith(
-                      color: AppColors.grey900,
-                    ),
-                    textAlign: TextAlign.center,
-                  ),
-                  const SizedBox(height: 8),
-                  Text(
-                    'Sign in to continue to your prayers',
-                    style: TextStyles.bodyMedium.copyWith(
-                      color: AppColors.grey500,
-                    ),
-                    textAlign: TextAlign.center,
-                  ),
-                  const SizedBox(height: 48),
-                  CustomTextField(
-                    label: 'Username or email',
-                    hintText: 'Enter your username or email',
-                    controller: _usernameController,
-                    keyboardType: TextInputType.text,
-                    validator: (value) => (value?.trim().isEmpty ?? true)
-                        ? 'Username or email is required'
-                        : null,
-                    prefixIcon: const Icon(Icons.person_outline),
-                  ),
-                  const SizedBox(height: 24),
-                  CustomTextField(
-                    label: 'Password',
-                    hintText: 'Enter your password',
-                    controller: _passwordController,
-                    isPassword: true,
-                    validator: (value) => (value?.isEmpty ?? true)
-                        ? 'Password is required'
-                        : null,
-                    prefixIcon: const Icon(Icons.lock_outline),
-                  ),
-                  const SizedBox(height: 12),
-                  Align(
-                    alignment: Alignment.centerRight,
-                    child: TextButton(
-                      onPressed: () => context.push('/recover'),
-                      child: Text(
-                        'Forgot password?',
-                        style: TextStyles.labelMedium.copyWith(
-                          color: AppColors.primary,
-                        ),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 24),
-                  CustomButton(
-                    label: 'Sign In',
-                    onPressed: _login,
-                    isLoading: isLoading,
-                  ),
-                  const SizedBox(height: 24),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Text(
-                        "Don't have an account? ",
-                        style: TextStyles.bodyMedium.copyWith(
-                          color: AppColors.grey700,
-                        ),
-                      ),
-                      TextButton(
-                        onPressed: () => context.push('/register'),
-                        child: Text(
-                          'Sign Up',
-                          style: TextStyles.labelLarge.copyWith(
-                            color: AppColors.primary,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
+    return LoadingOverlay(
+      isLoading: isLoading,
+      child: AuthShell(
+        title: 'Sign in',
+        body: Form(
+          key: _formKey,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              CustomTextField(
+                label: 'Username or email',
+                hintText: 'Enter username / email',
+                controller: _usernameController,
+                keyboardType: TextInputType.text,
+                textInputAction: TextInputAction.next,
+                validator: (value) => (value?.trim().isEmpty ?? true)
+                    ? 'Username or email is required'
+                    : null,
+                prefixIcon: AuthIcons.icon(AuthIcons.person),
               ),
-            ),
+              const SizedBox(height: 16),
+              CustomTextField(
+                label: 'Password',
+                hintText: 'Enter password',
+                controller: _passwordController,
+                isPassword: true,
+                textInputAction: TextInputAction.done,
+                validator: (value) => (value?.isEmpty ?? true)
+                    ? 'Password is required'
+                    : null,
+                prefixIcon: AuthIcons.icon(AuthIcons.password, height: 12),
+              ),
+              const SizedBox(height: 10),
+              Align(
+                alignment: Alignment.centerRight,
+                child: GestureDetector(
+                  onTap: () => context.push('/recover'),
+                  child: const Padding(
+                    padding: EdgeInsets.symmetric(vertical: 4),
+                    child: Text(
+                      'Forgot password?',
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w600,
+                        color: AppColors.ink,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ],
           ),
+        ),
+        action: AuthCircleButton(
+          onPressed: _login,
+          isLoading: isLoading,
+          semanticLabel: 'Sign In',
+        ),
+        footer: AuthFooterLink(
+          prompt: "Don't have an account? ",
+          action: 'Create one here',
+          onTap: () => context.push('/register'),
         ),
       ),
     );

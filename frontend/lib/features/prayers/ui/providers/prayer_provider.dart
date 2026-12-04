@@ -76,6 +76,18 @@ final prayerStatusProvider = FutureProvider<PrayerStatusEntity>((ref) async {
   );
 });
 
+/// Home always shows the backend's current month, independently of the
+/// month being browsed in Stats. Counts are monthly, not lifetime totals.
+final homeMonthCountProvider = FutureProvider<int>((ref) async {
+  final usecase = ref.watch(getMonthUseCaseProvider);
+  final status = await ref.watch(prayerStatusProvider.future);
+  final result = await usecase(month: status.date.substring(0, 7));
+  return result.fold(
+    (failure) => throw failure,
+    (days) => days.fold<int>(0, (total, day) => total + day.count),
+  );
+});
+
 /// Per-prayer detail for each day of the current month.
 /// Used by the stats screen to render the 5-row dot grid.
 final monthDetailProvider = FutureProvider<MonthDetailEntity>((ref) async {
@@ -114,33 +126,36 @@ class PrayerNotifier extends _$PrayerNotifier {
   }
 
   Future<void> logPrayer({required String date, required String prayer}) async {
-    final result = await ref
-        .read(logPrayerUseCaseProvider)
-        .call(date: date, prayer: prayer);
-    result.fold(
-      (failure) => throw failure,
-      (_) {},
-    );
-    _refreshPrayerData();
+    final link = ref.keepAlive();
+    try {
+      final result = await ref
+          .read(logPrayerUseCaseProvider)
+          .call(date: date, prayer: prayer);
+      result.fold((failure) => throw failure, (_) {});
+      _refreshPrayerData();
+    } finally {
+      link.close();
+    }
   }
 
-  Future<void> unlogPrayer({
-    required String date,
-    required String prayer,
-  }) async {
-    final result = await ref
-        .read(unlogPrayerUseCaseProvider)
-        .call(date: date, prayer: prayer);
-    result.fold(
-      (failure) => throw failure,
-      (_) {},
-    );
-    _refreshPrayerData();
+  Future<void> unlogPrayer(
+      {required String date, required String prayer}) async {
+    final link = ref.keepAlive();
+    try {
+      final result = await ref
+          .read(unlogPrayerUseCaseProvider)
+          .call(date: date, prayer: prayer);
+      result.fold((failure) => throw failure, (_) {});
+      _refreshPrayerData();
+    } finally {
+      link.close();
+    }
   }
 
   void _refreshPrayerData() {
     ref.invalidate(prayerStatusProvider);
     ref.invalidate(monthDetailProvider);
+    ref.invalidate(homeMonthCountProvider);
     ref.invalidate(statsNotifierProvider);
     ref.invalidateSelf();
   }

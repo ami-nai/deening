@@ -1,21 +1,23 @@
-// This is a basic Flutter widget test.
-//
-// To perform an interaction with a widget in your test, use the WidgetTester
-// utility in the flutter_test package. For example, you can send tap and scroll
-// gestures. You can also use WidgetTester to find child widgets in the widget
-// tree, read text, and verify that the values of widget properties are correct.
-
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/app.dart';
+import 'package:frontend/core/api/providers.dart';
+import 'package:frontend/core/location/location_sync.dart';
 import 'package:frontend/core/storage/secure_storage.dart';
+import 'logout_test.dart' show MemorySecureStorage;
 
 void main() {
-  testWidgets('App renders login screen', (WidgetTester tester) async {
-    // Build our app and trigger a frame.
-    final secureStorage = SecureStorage();
-    await tester.pumpWidget(App(secureStorage: secureStorage));
-
-    // Verify that the app renders (basic smoke test)
-    expect(find.byType(App), findsOneWidget);
+  testWidgets('App renders sign in after splash without a session',
+      (tester) async {
+    final storage = SecureStorage(storage: MemorySecureStorage());
+    await tester.pumpWidget(ProviderScope(overrides: [
+      secureStorageProvider.overrideWithValue(storage),
+      locationSyncProvider.overrideWithValue(() async => false),
+    ], child: App(secureStorage: storage)));
+    await tester.pumpAndSettle();
+    expect(find.text('Sign in'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpAndSettle();
   });
 }

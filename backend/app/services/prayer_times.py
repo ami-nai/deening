@@ -1,4 +1,4 @@
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
 from adhanpy.PrayerTimes import PrayerTimes
@@ -26,54 +26,51 @@ def get_prayer_times(
     tz: str,
 ) -> dict[str, datetime]:
     """Return tz-aware prayer start times for one day, keyed by prayer name."""
-    try:
-        timezone_info = ZoneInfo(tz)
-    except Exception:
-        timezone_info = ZoneInfo("UTC")
-
-    times = PrayerTimes(
-        (latitude, longitude),
-        datetime(day.year, day.month, day.day),
-        CALCULATION_METHOD,
-        time_zone=timezone_info,
-    )
-
-    return {
-        _FIELD_MAP[field]: getattr(times, field)
-        for field in _FIELD_MAP
-    }
+    timezone_info = ZoneInfo(tz)
+    # The library anchors solar calculations to a UTC date. Align solar noon
+    # with the requested LOCAL date, including Pacific date-line timezones.
+    anchor = day
+    for _ in range(3):
+        times = PrayerTimes(
+            (latitude, longitude), datetime(anchor.year, anchor.month, anchor.day),
+            CALCULATION_METHOD, time_zone=timezone_info,
+        )
+        offset = (day - times.dhuhr.date()).days
+        if offset == 0:
+            return {_FIELD_MAP[field]: getattr(times, field) for field in _FIELD_MAP}
+        anchor += timedelta(days=offset)
+    raise ValueError("Could not align prayer schedule with local date")
 
 
-def get_current_prayer(
+def get_current_prayer_context(
     latitude: float,
     longitude: float,
     now: datetime,
     tz: str,
-) -> str | None:
-    """Return the prayer whose window `now` falls in, or None if unavailable.
+) -> tuple[str, date]:
+    """Return the active prayer and the local date its window belongs to.
 
     Window of a prayer spans from its start time until the next prayer's start
     time; isha wraps around until the next day's fajr.
     """
-    try:
-        timezone_info = ZoneInfo(tz)
-    except Exception:
-        timezone_info = ZoneInfo("UTC")
+    if now.tzinfo is None:
+        raise ValueError("Current time must be timezone-aware")
+    day = now.astimezone(ZoneInfo(tz)).date()
+    instant = now.astimezone(timezone.utc)
+    # Compare absolute instants, including prayers crossing midnight and DST.
+    events = []
+    for offset in (-1, 0, 1):
+        prayer_day = day + timedelta(days=offset)
+        times = get_prayer_times(latitude, longitude, prayer_day, tz)
+        for prayer, start in times.items():
+            start_utc = start.astimezone(timezone.utc)
+            if start_utc <= instant:
+                events.append((start_utc, prayer, prayer_day))
+    if not events:
+        raise ValueError("No prayer window available")
+    _, prayer, prayer_day = max(events)
+    return prayer, prayer_day
 
-    local_now = now.astimezone(timezone_info)
-    day = local_now.date()
-    times = get_prayer_times(latitude, longitude, day, tz)
 
-    current: str | None = None
-    for prayer in PRAYER_ORDER:
-        start = times[prayer]
-        if local_now >= start:
-            current = prayer
-        else:
-            break
-
-    if current is None:
-        # before fajr -> still in the previous night's isha window
-        current = "isha"
-
-    return current
+def get_current_prayer(latitude: float, longitude: float, now: datetime, tz: str) -> str:
+    return get_current_prayer_context(latitude, longitude, now, tz)[0]

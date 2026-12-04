@@ -78,6 +78,16 @@ class SecureStorage {
     return await _storage.read(key: _keyUsername);
   }
 
+  Future<String?> readLocationState(String account) =>
+      _storage.read(key: 'location_state:$account');
+
+  Future<bool> saveLocationState(String account, String value, int version) =>
+      _serialize(() async {
+        if (version != _sessionVersion || _signedOut) return false;
+        await _storage.write(key: 'location_state:$account', value: value);
+        return version == _sessionVersion && !_signedOut;
+      });
+
   Future<void> clearAll() {
     _sessionVersion++;
     _signedOut = true;

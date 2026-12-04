@@ -2,17 +2,14 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_svg/flutter_svg.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart' hide TextDirection;
 
 import '../../../auth/ui/providers/auth_provider.dart';
+import '../../../../shared/theme/app_colors.dart';
 import '../../../stats/ui/providers/stats_provider.dart';
 import '../providers/prayer_provider.dart';
-
-const _ink = Color(0xFF141A2E);
-const _muted = Color(0xFF98A2B3);
-const _accentStart = Color(0xFF57AAF3);
-const _accentEnd = Color(0xFF79D9F6);
 
 const _prayers = <_PrayerItem>[
   _PrayerItem('fazr', 'Fazr', Icons.wb_twilight_rounded),
@@ -87,22 +84,25 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     final status = ref.watch(prayerStatusProvider).valueOrNull;
     final stats = ref.watch(statsNotifierProvider).valueOrNull;
 
-    final prayerFlags = status?.prayers ?? const <String, bool>{};
-    final now = DateTime.now();
+    final prayerFlags = status?.actionablePrayers ?? const <String, bool>{};
+    final now = DateTime.tryParse(status?.date ?? '') ?? DateTime.now();
     final daysInMonth = DateTime(now.year, now.month + 1, 0).day;
     final goal = daysInMonth * 5;
-    final total = stats?.totalPrayed ?? 0;
+    final total = ref.watch(homeMonthCountProvider).valueOrNull ?? 0;
     final streak = stats?.currentStreak ?? 0;
     final progress = goal == 0 ? 0.0 : (total / goal).clamp(0.0, 1.0);
 
     return Scaffold(
-      backgroundColor: const Color(0xFFF3F8FE),
+      backgroundColor: AppColors.canvas,
       body: Container(
         decoration: const BoxDecoration(
           gradient: LinearGradient(
             begin: Alignment.topCenter,
             end: Alignment.bottomCenter,
-            colors: [Color(0xFFEDF5FD), Color(0xFFFCFDFF)],
+            colors: [
+              AppColors.canvasGradientStart,
+              AppColors.canvasGradientEnd
+            ],
           ),
         ),
         child: SafeArea(
@@ -110,9 +110,14 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
             children: [
               _Header(
                 monthLabel: DateFormat('MMMM yyyy').format(now),
-                onBack: context.canPop() ? () => context.pop() : null,
                 onLogout: _loggingOut ? null : _logout,
               ),
+              if (status != null && status.currentPrayer == null)
+                TextButton.icon(
+                  onPressed: () => context.push('/location'),
+                  icon: const Icon(Icons.location_on_outlined),
+                  label: const Text('Set location for prayer times'),
+                ),
               Expanded(
                 child: LayoutBuilder(
                   builder: (context, constraints) {
@@ -148,10 +153,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
 
 class _Header extends StatelessWidget {
   final String monthLabel;
-  final VoidCallback? onBack;
   final VoidCallback? onLogout;
 
-  const _Header({required this.monthLabel, this.onBack, this.onLogout});
+  const _Header({required this.monthLabel, this.onLogout});
 
   @override
   Widget build(BuildContext context) {
@@ -162,15 +166,23 @@ class _Header extends StatelessWidget {
           SizedBox(
             width: 40,
             height: 40,
-            child: onBack == null
-                ? null
-                : IconButton(
-                    onPressed: onBack,
-                    padding: EdgeInsets.zero,
-                    color: _ink,
-                    icon: const Icon(Icons.arrow_back_rounded, size: 20),
-                    tooltip: 'Back',
-                  ),
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: Container(
+                width: 34,
+                height: 34,
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: AppColors.cardBorder),
+                ),
+                padding: const EdgeInsets.all(6),
+                child: SvgPicture.asset(
+                  'assets/logos/kaba3.svg',
+                  fit: BoxFit.contain,
+                ),
+              ),
+            ),
           ),
           Expanded(
             child: Column(
@@ -180,7 +192,7 @@ class _Header extends StatelessWidget {
                   style: TextStyle(
                     fontSize: 18,
                     fontWeight: FontWeight.w600,
-                    color: _ink,
+                    color: AppColors.ink,
                     letterSpacing: -0.2,
                   ),
                 ),
@@ -190,7 +202,7 @@ class _Header extends StatelessWidget {
                   style: const TextStyle(
                     fontSize: 12,
                     fontWeight: FontWeight.w500,
-                    color: _muted,
+                    color: AppColors.inkMuted,
                   ),
                 ),
               ],
@@ -210,24 +222,30 @@ class _Header extends StatelessWidget {
                 surfaceTintColor: Colors.transparent,
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(14),
-                  side: const BorderSide(color: Color(0xFFE3EBF6)),
+                  side: const BorderSide(color: AppColors.cardBorder),
                 ),
                 onSelected: (value) {
                   if (value == 'logout') onLogout?.call();
+                  if (value == 'location') context.push('/location');
                 },
                 itemBuilder: (context) => const [
+                  PopupMenuItem<String>(
+                    value: 'location',
+                    child: Text('Location'),
+                  ),
                   PopupMenuItem<String>(
                     value: 'logout',
                     child: Row(
                       children: [
-                        Icon(Icons.logout_rounded, size: 18, color: _ink),
+                        Icon(Icons.logout_rounded,
+                            size: 18, color: AppColors.ink),
                         SizedBox(width: 10),
                         Text(
                           'Log out',
                           style: TextStyle(
                             fontSize: 13,
                             fontWeight: FontWeight.w500,
-                            color: _ink,
+                            color: AppColors.ink,
                           ),
                         ),
                       ],
@@ -235,7 +253,7 @@ class _Header extends StatelessWidget {
                   ),
                 ],
                 child: Material(
-                  color: _ink,
+                  color: AppColors.ink,
                   shape: const CircleBorder(),
                   child: SizedBox(
                     width: 34,
@@ -317,7 +335,7 @@ class _StatGauge extends StatelessWidget {
                             style: TextStyle(
                               fontSize: inner * 0.34,
                               fontWeight: FontWeight.w600,
-                              color: _ink,
+                              color: AppColors.ink,
                               height: 1,
                               letterSpacing: -1.5,
                             ),
@@ -329,7 +347,7 @@ class _StatGauge extends StatelessWidget {
                               style: TextStyle(
                                 fontSize: inner * 0.1,
                                 fontWeight: FontWeight.w600,
-                                color: _muted,
+                                color: AppColors.inkMuted,
                               ),
                             ),
                           ),
@@ -342,7 +360,7 @@ class _StatGauge extends StatelessWidget {
                       style: TextStyle(
                         fontSize: inner * 0.075,
                         fontWeight: FontWeight.w500,
-                        color: const Color(0xFF5C6679),
+                        color: AppColors.inkSubtle,
                       ),
                     ),
                     Text(
@@ -350,7 +368,7 @@ class _StatGauge extends StatelessWidget {
                       style: TextStyle(
                         fontSize: inner * 0.075,
                         fontWeight: FontWeight.w500,
-                        color: const Color(0xFF5C6679),
+                        color: AppColors.inkSubtle,
                       ),
                     ),
                   ],
@@ -394,7 +412,7 @@ class _GaugePainter extends CustomPainter {
         ..style = PaintingStyle.stroke
         ..strokeWidth = _stroke
         ..strokeCap = StrokeCap.round
-        ..color = const Color(0xFFE5EDF9),
+        ..color = AppColors.track,
     );
 
     final value = progress.clamp(0.0, 1.0);
@@ -439,8 +457,7 @@ class _GaugePainter extends CustomPainter {
       );
 
       final angle = _start + sweep;
-      final thumb =
-          center + Offset(math.cos(angle), math.sin(angle)) * radius;
+      final thumb = center + Offset(math.cos(angle), math.sin(angle)) * radius;
       canvas.drawCircle(
         thumb,
         11,
@@ -465,7 +482,8 @@ class _GaugePainter extends CustomPainter {
     String text, {
     required bool isStart,
   }) {
-    final point = center + Offset(math.cos(angle), math.sin(angle)) * (radius + 12);
+    final point =
+        center + Offset(math.cos(angle), math.sin(angle)) * (radius + 12);
     final painter = TextPainter(
       text: TextSpan(
         text: text,
@@ -507,7 +525,7 @@ class _StreakLine extends StatelessWidget {
             fontSize: 10,
             fontWeight: FontWeight.w600,
             letterSpacing: 1.6,
-            color: _muted,
+            color: AppColors.inkMuted,
           ),
         ),
         const SizedBox(height: 6),
@@ -516,7 +534,7 @@ class _StreakLine extends StatelessWidget {
           style: const TextStyle(
             fontSize: 20,
             fontWeight: FontWeight.w700,
-            color: _ink,
+            color: AppColors.ink,
             letterSpacing: 0.2,
           ),
         ),
@@ -579,7 +597,7 @@ class _PrayerCard extends StatelessWidget {
                 ? const LinearGradient(
                     begin: Alignment.topLeft,
                     end: Alignment.bottomRight,
-                    colors: [_accentStart, _accentEnd],
+                    colors: [AppColors.accentStart, AppColors.accentEnd],
                   )
                 : null,
             color: prayed ? null : Colors.white,

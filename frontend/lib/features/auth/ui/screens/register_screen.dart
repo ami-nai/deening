@@ -1,15 +1,14 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import '../../../../shared/theme/app_colors.dart';
-import '../../../../shared/theme/text_styles.dart';
-import '../../../../shared/widgets/custom_button.dart';
 import '../../../../shared/widgets/custom_text_field.dart';
 import '../../../../shared/widgets/loading_overlay.dart';
 import '../providers/auth_provider.dart';
+import '../widgets/auth_icons.dart';
+import '../widgets/auth_shell.dart';
 
 class RegisterScreen extends ConsumerStatefulWidget {
-  const RegisterScreen({Key? key}) : super(key: key);
+  const RegisterScreen({super.key});
 
   @override
   ConsumerState<RegisterScreen> createState() => _RegisterScreenState();
@@ -20,11 +19,8 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
   late TextEditingController _emailController;
   late TextEditingController _passwordController;
   late TextEditingController _confirmPasswordController;
-  
-  String? _usernameError;
-  String? _emailError;
-  String? _passwordError;
-  String? _confirmPasswordError;
+
+  final _formKey = GlobalKey<FormState>();
 
   @override
   void initState() {
@@ -44,53 +40,18 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
     super.dispose();
   }
 
-  bool _validateForm() {
-    bool isValid = true;
-    setState(() {
-      _usernameError = null;
-      _emailError = null;
-      _passwordError = null;
-      _confirmPasswordError = null;
-    });
-
-    if (_usernameController.text.isEmpty) {
-      setState(() => _usernameError = 'Username is required');
-      isValid = false;
-    }
-
-    if (_emailController.text.isNotEmpty &&
-        !_isValidEmail(_emailController.text)) {
-      setState(() => _emailError = 'Please enter a valid email');
-      isValid = false;
-    }
-
-    if (_passwordController.text.isEmpty) {
-      setState(() => _passwordError = 'Password is required');
-      isValid = false;
-    } else if (_passwordController.text.length < 8) {
-      setState(() => _passwordError = 'Password must be at least 8 characters');
-      isValid = false;
-    }
-
-    if (_confirmPasswordController.text != _passwordController.text) {
-      setState(() => _confirmPasswordError = 'Passwords do not match');
-      isValid = false;
-    }
-
-    return isValid;
-  }
-
-  bool _isValidEmail(String email) {
-    return RegExp(r'^[^@]+@[^@]+\.[^@]+$').hasMatch(email);
-  }
-
   void _register() async {
-    if (!_validateForm()) return;
+    if (ref.read(authNotifierProvider).isLoading ||
+        !_formKey.currentState!.validate()) {
+      return;
+    }
+    FocusScope.of(context).unfocus();
+    final email = _emailController.text.trim();
 
     await ref.read(authNotifierProvider.notifier).register(
-          username: _usernameController.text,
+          username: _usernameController.text.trim(),
           password: _passwordController.text,
-          email: _emailController.text.isEmpty ? null : _emailController.text,
+          email: email.isEmpty ? null : email.toLowerCase(),
         );
 
     if (mounted) {
@@ -108,102 +69,96 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
     final authState = ref.watch(authNotifierProvider);
     final isLoading = authState is AsyncLoading;
 
-    return Scaffold(
-      appBar: AppBar(
-        leading: IconButton(
-          icon: const Icon(Icons.arrow_back),
-          onPressed: () => context.pop(),
-        ),
-      ),
-      body: LoadingOverlay(
-        isLoading: isLoading,
-        child: SingleChildScrollView(
-          child: Padding(
-            padding: const EdgeInsets.all(24),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Text(
-                  'Create Account',
-                  style: TextStyles.displaySmall.copyWith(
-                    color: AppColors.grey900,
-                  ),
-                  textAlign: TextAlign.center,
-                ),
-                const SizedBox(height: 8),
-                Text(
-                  'Start tracking your daily prayers',
-                  style: TextStyles.bodyMedium.copyWith(
-                    color: AppColors.grey500,
-                  ),
-                  textAlign: TextAlign.center,
-                ),
-                const SizedBox(height: 32),
-                CustomTextField(
-                  label: 'Username',
-                  hintText: 'Choose a username',
-                  controller: _usernameController,
-                  keyboardType: TextInputType.text,
-                  validator: (_) => _usernameError,
-                  prefixIcon: const Icon(Icons.person_outline),
-                ),
-                const SizedBox(height: 24),
-                CustomTextField(
-                  label: 'Email (Optional)',
-                  hintText: 'your@email.com',
-                  controller: _emailController,
-                  keyboardType: TextInputType.emailAddress,
-                  validator: (_) => _emailError,
-                  prefixIcon: const Icon(Icons.email_outlined),
-                ),
-                const SizedBox(height: 24),
-                CustomTextField(
-                  label: 'Password',
-                  hintText: 'At least 6 characters',
-                  controller: _passwordController,
-                  isPassword: true,
-                  validator: (_) => _passwordError,
-                  prefixIcon: const Icon(Icons.lock_outline),
-                ),
-                const SizedBox(height: 24),
-                CustomTextField(
-                  label: 'Confirm Password',
-                  hintText: 'Confirm your password',
-                  controller: _confirmPasswordController,
-                  isPassword: true,
-                  validator: (_) => _confirmPasswordError,
-                  prefixIcon: const Icon(Icons.lock_outline),
-                ),
-                const SizedBox(height: 32),
-                CustomButton(
-                  label: 'Create Account',
-                  onPressed: _register,
-                  isLoading: isLoading,
-                ),
-                const SizedBox(height: 24),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Text(
-                      'Already have an account? ',
-                      style: TextStyles.bodyMedium.copyWith(
-                        color: AppColors.grey700,
-                      ),
-                    ),
-                    TextButton(
-                      onPressed: () => context.pop(),
-                      child: Text(
-                        'Sign In',
-                        style: TextStyles.labelLarge.copyWith(
-                          color: AppColors.primary,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
+    return LoadingOverlay(
+      isLoading: isLoading,
+      child: AuthShell(
+        title: 'Create Account',
+        body: Form(
+          key: _formKey,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              CustomTextField(
+                label: 'Username',
+                hintText: 'Enter username',
+                controller: _usernameController,
+                keyboardType: TextInputType.text,
+                textInputAction: TextInputAction.next,
+                validator: (value) {
+                  final username = value?.trim() ?? '';
+                  if (username.isEmpty) return 'Username is required';
+                  if (username.length < 3 || username.length > 30) {
+                    return 'Username must be between 3 and 30 characters';
+                  }
+                  if (!RegExp(r'^[a-zA-Z0-9_]+$').hasMatch(username)) {
+                    return 'Use only letters, numbers, and underscores';
+                  }
+                  return null;
+                },
+                prefixIcon: AuthIcons.icon(AuthIcons.person),
+              ),
+              const SizedBox(height: 14),
+              CustomTextField(
+                label: 'Email',
+                hintText: 'Enter email (Optional)',
+                controller: _emailController,
+                keyboardType: TextInputType.emailAddress,
+                textInputAction: TextInputAction.next,
+                validator: (value) {
+                  final email = value?.trim() ?? '';
+                  return email.isEmpty ||
+                          RegExp(r'^[^\s@]+@[^\s@]+\.[^\s@]+$').hasMatch(email)
+                      ? null
+                      : 'Please enter a valid email';
+                },
+                prefixIcon: AuthIcons.icon(AuthIcons.email, height: 16),
+              ),
+              const SizedBox(height: 14),
+              CustomTextField(
+                label: 'Password',
+                hintText: 'Enter password',
+                controller: _passwordController,
+                isPassword: true,
+                textInputAction: TextInputAction.next,
+                validator: (value) => (value?.length ?? 0) < 8
+                    ? 'Password must be at least 8 characters'
+                    : null,
+                prefixIcon: AuthIcons.icon(AuthIcons.password, height: 12),
+              ),
+              const SizedBox(height: 14),
+              CustomTextField(
+                label: 'Confirm Password',
+                hintText: 'Confirm password',
+                controller: _confirmPasswordController,
+                isPassword: true,
+                textInputAction: TextInputAction.done,
+                validator: (value) => value != _passwordController.text
+                    ? 'Passwords do not match'
+                    : null,
+                prefixIcon: AuthIcons.icon(AuthIcons.password, height: 12),
+              ),
+              if (authState.hasError) ...[
+                const SizedBox(height: 12),
+                Semantics(
+                    liveRegion: true,
+                    child: Text(
+                      authState.error.toString(),
+                      style:
+                          TextStyle(color: Theme.of(context).colorScheme.error),
+                    )),
               ],
-            ),
+            ],
           ),
+        ),
+        action: AuthCircleButton(
+          onPressed: _register,
+          isLoading: isLoading,
+          semanticLabel: 'Create Account',
+        ),
+        footer: AuthFooterLink(
+          prompt: 'Already have an account? ',
+          action: 'Login',
+          onTap: () => context.go('/login'),
         ),
       ),
     );

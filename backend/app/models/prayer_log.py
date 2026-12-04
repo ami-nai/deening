@@ -21,7 +21,7 @@ class PrayerType(str, enum.Enum):
 
 
 class PrayerLog(Base):
-    """One row per prayer marked. prayer_date is the user's local calendar day."""
+    """One row per prayer marked. prayer_date is the local day the prayer belongs to."""
 
     __tablename__ = "prayer_logs"
     __table_args__ = (

@@ -15,23 +15,30 @@ class LocationData {
 
 /// Best-effort GPS + IANA timezone capture. Returns null if permission denied.
 class LocationService {
-  Future<LocationData?> getLocation() async {
-    final permission = await _ensurePermission();
+  Future<String> getTimezone() async =>
+      (await FlutterTimezone.getLocalTimezone()).identifier;
+
+  Future<LocationData?> getLocation({bool requestPermission = false}) async {
+    if (!await Geolocator.isLocationServiceEnabled()) return null;
+    final permission = await _ensurePermission(requestPermission);
     if (permission == null) return null;
 
-    final position = await Geolocator.getCurrentPosition();
-    final tzInfo = await FlutterTimezone.getLocalTimezone();
+    final position = await Geolocator.getCurrentPosition(
+      locationSettings:
+          const LocationSettings(timeLimit: Duration(seconds: 15)),
+    );
+    final timezone = await getTimezone();
 
     return LocationData(
       latitude: position.latitude,
       longitude: position.longitude,
-      timezone: tzInfo.identifier,
+      timezone: timezone,
     );
   }
 
-  Future<LocationPermission?> _ensurePermission() async {
+  Future<LocationPermission?> _ensurePermission(bool request) async {
     var permission = await Geolocator.checkPermission();
-    if (permission == LocationPermission.denied) {
+    if (permission == LocationPermission.denied && request) {
       permission = await Geolocator.requestPermission();
     }
     if (permission == LocationPermission.denied ||

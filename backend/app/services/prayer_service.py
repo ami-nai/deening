@@ -1,5 +1,5 @@
 from datetime import date, datetime, timedelta, timezone
-from zoneinfo import ZoneInfo
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from sqlalchemy import delete, func, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
@@ -8,7 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models.prayer_log import PrayerLog, PrayerType
 from app.models.user import User
 from app.models.user_stats import UserStats
-from app.services.prayer_times import get_current_prayer
+from app.services.prayer_times import get_current_prayer_context
 
 COMPLETE_DAY_COUNT = 5
 
@@ -131,31 +131,36 @@ async def get_status(user: User, db: AsyncSession) -> dict[str, object]:
     except Exception:
         tzinfo = ZoneInfo("UTC")
 
-    today = datetime.now(tzinfo).date()
+    # Use one instant for both the calendar date and the active prayer window.
+    now = datetime.now(timezone.utc)
+    today = now.astimezone(tzinfo).date()
+    current_prayer = None
+    current_prayer_date = None
+    if user.latitude is not None and user.longitude is not None:
+        try:
+            current_prayer, current_prayer_date = get_current_prayer_context(
+                user.latitude, user.longitude, now, user.timezone,
+            )
+        except (ValueError, RuntimeError, ZoneInfoNotFoundError):
+            # Polar day/night or invalid timezone: do not guess a prayer or
+            # prevent the user from accessing their saved history.
+            pass
 
+    # Home cards share one prayer day, rolling over at Fajr, not midnight.
+    prayer_day = current_prayer_date or today
     result = await db.execute(
-        select(PrayerLog.prayer).where(
+        select(PrayerLog.prayer_date, PrayerLog.prayer).where(
             PrayerLog.user_id == user.id,
-            PrayerLog.prayer_date == today,
+            PrayerLog.prayer_date == prayer_day,
         )
     )
-    marked = {row[0] for row in result.all()}
-
-    prayers = {prayer.value: prayer.value in marked for prayer in PrayerType}
-
-    current_prayer = None
-    if user.latitude is not None and user.longitude is not None:
-        current_prayer = get_current_prayer(
-            user.latitude,
-            user.longitude,
-            datetime.now(timezone.utc),
-            user.timezone,
-        )
-
+    marked = {(row[0], row[1]) for row in result.all()}
     return {
         "date": today,
-        "prayers": prayers,
+        "prayers": {p.value: (prayer_day, p.value) in marked for p in PrayerType},
         "current_prayer": current_prayer,
+        "current_prayer_date": current_prayer_date,
+        "current_prayer_marked": (current_prayer_date, current_prayer) in marked,
     }
 
 

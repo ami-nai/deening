@@ -99,17 +99,18 @@ void main() {
       secureStorageProvider.overrideWithValue(storage),
     ], child: MaterialApp.router(routerConfig: router)));
     await tester.pumpAndSettle();
-    expect(find.text('Username or email'), findsOneWidget);
-    await tester.ensureVisible(find.text('Sign In'));
-    await tester.tap(find.text('Sign In'));
+    expect(find.text('Sign in'), findsOneWidget);
+    expect(find.text('Enter username / email'), findsOneWidget);
+    await tester.ensureVisible(find.byTooltip('Sign In'));
+    await tester.tap(find.byTooltip('Sign In'));
     await tester.pumpAndSettle();
     expect(find.text('Username or email is required'), findsOneWidget);
     expect(repo.loginIdentifier, isNull);
     await tester.enterText(
         find.byType(TextFormField).at(0), ' Person@Example.com ');
     await tester.enterText(find.byType(TextFormField).at(1), 'password');
-    await tester.ensureVisible(find.text('Sign In'));
-    await tester.tap(find.text('Sign In'));
+    await tester.ensureVisible(find.byTooltip('Sign In'));
+    await tester.tap(find.byTooltip('Sign In'));
     await tester.pumpAndSettle();
     expect(repo.loginIdentifier, 'Person@Example.com');
     expect(find.text('Home'), findsOneWidget);
@@ -156,18 +157,18 @@ void main() {
         child: MaterialApp.router(routerConfig: router)));
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextFormField), 'Person@Example.com');
-    await tester.tap(find.text('Send recovery code'));
+    await tester.tap(find.byTooltip('Send recovery code'));
     await tester.pumpAndSettle();
     expect(find.text('Try again'), findsOneWidget);
     repo.recoveryFailure = null;
-    await tester.tap(find.text('Send recovery code'));
+    await tester.tap(find.byTooltip('Send recovery code'));
     await tester.pumpAndSettle();
     expect(repo.recoveredEmail, 'person@example.com');
     await tester.enterText(find.byType(TextFormField).at(1), '123456');
     await tester.enterText(find.byType(TextFormField).at(2), 'newpassword');
     await tester.enterText(find.byType(TextFormField).at(3), 'newpassword');
-    await tester.ensureVisible(find.text('Reset password'));
-    await tester.tap(find.text('Reset password'));
+    await tester.ensureVisible(find.byTooltip('Reset password'));
+    await tester.tap(find.byTooltip('Reset password'));
     await tester.pumpAndSettle();
     expect(repo.resetCode, '123456');
     expect(repo.resetPassword, 'newpassword');

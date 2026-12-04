@@ -31,6 +31,23 @@ class AppColors {
   static const Color warning = Color(0xFFF59E0B);
   static const Color info = Color(0xFF3B82F6);
 
+  // App surfaces — shared by home, stats, and auth screens.
+  static const Color canvas = Color(0xFFF3F8FE);
+  static const Color canvasGradientStart = Color(0xFFEDF5FD);
+  static const Color canvasGradientEnd = Color(0xFFFCFDFF);
+  static const Color cardBorder = Color(0xFFE3EBF6);
+  static const Color track = Color(0xFFE5EDF9);
+  static const Color frame = Color(0xFFE2E5EA);
+
+  // App text.
+  static const Color ink = Color(0xFF141A2E);
+  static const Color inkMuted = Color(0xFF98A2B3);
+  static const Color inkSubtle = Color(0xFF5C6679);
+
+  // Accent for progress fills and active states.
+  static const Color accentStart = Color(0xFF57AAF3);
+  static const Color accentEnd = Color(0xFF79D9F6);
+
   // Tier colors
   static const Color tierBeginner = Color(0xFF3B82F6);
   static const Color tierRegular = Color(0xFF10B981);

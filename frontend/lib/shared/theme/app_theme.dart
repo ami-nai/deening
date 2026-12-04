@@ -17,7 +17,7 @@ class AppTheme {
         surface: AppColors.white,
         onSurface: AppColors.grey900,
       ),
-      scaffoldBackgroundColor: AppColors.grey50,
+      scaffoldBackgroundColor: AppColors.canvas,
       appBarTheme: AppBarTheme(
         backgroundColor: AppColors.white,
         foregroundColor: AppColors.grey900,

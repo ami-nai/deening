@@ -11,10 +11,18 @@ class PrayerStatusModel {
   @JsonKey(name: 'current_prayer')
   final String? currentPrayer;
 
+  @JsonKey(name: 'current_prayer_date')
+  final String? currentPrayerDate;
+
+  @JsonKey(name: 'current_prayer_marked')
+  final bool? currentPrayerMarked;
+
   PrayerStatusModel({
     required this.date,
     required this.prayers,
     this.currentPrayer,
+    this.currentPrayerDate,
+    this.currentPrayerMarked,
   });
 
   factory PrayerStatusModel.fromJson(Map<String, dynamic> json) =>
@@ -27,6 +35,8 @@ class PrayerStatusModel {
       date: date,
       prayers: prayers,
       currentPrayer: currentPrayer,
+      currentPrayerDate: currentPrayerDate,
+      currentPrayerMarked: currentPrayerMarked,
     );
   }
 }

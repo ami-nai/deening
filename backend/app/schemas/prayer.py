@@ -36,6 +36,10 @@ MonthDetailResponse = dict[date, dict[PrayerType, bool]]
 
 
 class PrayerStatusResponse(BaseModel):
+    """Calendar date and flags for current_prayer_date (previous day before Fajr)."""
+
     date: date
     prayers: dict[PrayerType, bool]
     current_prayer: PrayerType | None
+    current_prayer_date: date | None = None
+    current_prayer_marked: bool = False

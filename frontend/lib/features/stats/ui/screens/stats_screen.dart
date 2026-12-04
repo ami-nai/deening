@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:frontend/features/prayers/ui/providers/prayer_provider.dart';
 import 'package:frontend/features/prayers/domain/entities/month_detail_entity.dart';
 import 'package:frontend/features/stats/ui/providers/stats_provider.dart';
+import 'package:frontend/shared/theme/app_colors.dart';
 import 'package:intl/intl.dart';
 
 class StatsScreen extends ConsumerWidget {
@@ -28,159 +29,175 @@ class StatsScreen extends ConsumerWidget {
         .length;
 
     return Scaffold(
-      backgroundColor: const Color(0xFF200F40),
-      body: SafeArea(
-        child: Column(
-          children: [
-            // Header
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
-              child: Row(
-                children: [
-                  IconButton(
-                    onPressed: () => ref
-                        .read(selectedMonthProvider.notifier)
-                        .state = _shiftMonth(monthKey, -1),
-                    icon: const Icon(Icons.chevron_left, color: Colors.white),
-                    tooltip: 'Previous month',
-                    visualDensity: VisualDensity.compact,
-                    constraints: const BoxConstraints.tightFor(
-                        width: 36, height: 36),
-                    padding: EdgeInsets.zero,
-                  ),
-                  Expanded(
-                    child: Center(
-                      child: LayoutBuilder(
-                        builder: (context, constraints) {
-                          final compact = constraints.maxWidth < 200;
-                          return InkWell(
-                            onTap: () => _pickMonth(context, ref, monthKey),
-                            borderRadius: BorderRadius.circular(8),
-                            child: Padding(
-                              padding: const EdgeInsets.symmetric(
-                                  horizontal: 4, vertical: 4),
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Flexible(
-                                    child: Text(
-                                      compact ? shortMonthName : monthName,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: const TextStyle(
-                                        color: Colors.white,
-                                        fontSize: 20,
-                                        fontFamily: 'Inter',
-                                        fontWeight: FontWeight.w400,
+      backgroundColor: AppColors.canvas,
+      body: Container(
+        decoration: const BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [
+              AppColors.canvasGradientStart,
+              AppColors.canvasGradientEnd,
+            ],
+          ),
+        ),
+        child: SafeArea(
+          child: Column(
+            children: [
+              // Header
+              Padding(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+                child: Row(
+                  children: [
+                    IconButton(
+                      onPressed: () => ref
+                          .read(selectedMonthProvider.notifier)
+                          .state = _shiftMonth(monthKey, -1),
+                      icon: const Icon(Icons.chevron_left,
+                          color: AppColors.ink),
+                      tooltip: 'Previous month',
+                      visualDensity: VisualDensity.compact,
+                      constraints:
+                          const BoxConstraints.tightFor(width: 36, height: 36),
+                      padding: EdgeInsets.zero,
+                    ),
+                    Expanded(
+                      child: Center(
+                        child: LayoutBuilder(
+                          builder: (context, constraints) {
+                            final compact = constraints.maxWidth < 200;
+                            return InkWell(
+                              onTap: () => _pickMonth(context, ref, monthKey),
+                              borderRadius: BorderRadius.circular(8),
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 4, vertical: 4),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Flexible(
+                                      child: Text(
+                                        compact ? shortMonthName : monthName,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: const TextStyle(
+                                          color: AppColors.ink,
+                                          fontSize: 20,
+                                          fontFamily: 'Inter',
+                                          fontWeight: FontWeight.w400,
+                                        ),
                                       ),
                                     ),
-                                  ),
-                                  const SizedBox(width: 4),
-                                  const Icon(
-                                      Icons.keyboard_arrow_down_rounded,
-                                      color: Colors.white70,
-                                      size: 20),
-                                ],
+                                    const SizedBox(width: 4),
+                                    const Icon(
+                                        Icons.keyboard_arrow_down_rounded,
+                                        color: AppColors.inkMuted,
+                                        size: 20),
+                                  ],
+                                ),
+                              ),
+                            );
+                          },
+                        ),
+                      ),
+                    ),
+                    IconButton(
+                      onPressed: () => ref
+                          .read(selectedMonthProvider.notifier)
+                          .state = _shiftMonth(monthKey, 1),
+                      icon: const Icon(Icons.chevron_right,
+                          color: AppColors.ink),
+                      tooltip: 'Next month',
+                      visualDensity: VisualDensity.compact,
+                      constraints:
+                          const BoxConstraints.tightFor(width: 36, height: 36),
+                      padding: EdgeInsets.zero,
+                    ),
+                    IconButton(
+                      onPressed: () => ref
+                          .read(statsLevelGridProvider.notifier)
+                          .state = !ref.read(statsLevelGridProvider),
+                      icon: Icon(
+                        ref.watch(statsLevelGridProvider)
+                            ? Icons.grid_on_rounded
+                            : Icons.bar_chart_rounded,
+                        color: AppColors.ink,
+                      ),
+                      tooltip: ref.watch(statsLevelGridProvider)
+                          ? 'Show prayer grid'
+                          : 'Show fill graph',
+                      visualDensity: VisualDensity.compact,
+                      constraints:
+                          const BoxConstraints.tightFor(width: 36, height: 36),
+                      padding: EdgeInsets.zero,
+                    ),
+                  ],
+                ),
+              ),
+
+              // Progress indicator
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 24),
+                child: prayedThisMonth == null
+                    ? const SizedBox(height: 6)
+                    : Column(
+                        children: [
+                          _ProgressBar(
+                            progress: (prayedThisMonth / (daysInMonth * 5))
+                                .clamp(0.0, 1.0),
+                          ),
+                          const SizedBox(height: 6),
+                          Align(
+                            alignment: Alignment.centerRight,
+                            child: Text(
+                              '$prayedThisMonth/${daysInMonth * 5}',
+                              style: const TextStyle(
+                                color: AppColors.inkMuted,
+                                fontSize: 13,
+                                fontFamily: 'Inter',
+                                fontWeight: FontWeight.w400,
                               ),
                             ),
-                          );
-                        },
+                          ),
+                        ],
                       ),
-                    ),
-                  ),
-                  IconButton(
-                    onPressed: () => ref
-                        .read(selectedMonthProvider.notifier)
-                        .state = _shiftMonth(monthKey, 1),
-                    icon: const Icon(Icons.chevron_right, color: Colors.white),
-                    tooltip: 'Next month',
-                    visualDensity: VisualDensity.compact,
-                    constraints: const BoxConstraints.tightFor(
-                        width: 36, height: 36),
-                    padding: EdgeInsets.zero,
-                  ),
-                  IconButton(
-                    onPressed: () => ref
-                        .read(statsLevelGridProvider.notifier)
-                        .state = !ref.read(statsLevelGridProvider),
-                    icon: Icon(
-                      ref.watch(statsLevelGridProvider)
-                          ? Icons.grid_on_rounded
-                          : Icons.bar_chart_rounded,
-                      color: Colors.white,
-                    ),
-                    tooltip: ref.watch(statsLevelGridProvider)
-                        ? 'Show prayer grid'
-                        : 'Show fill graph',
-                    visualDensity: VisualDensity.compact,
-                    constraints: const BoxConstraints.tightFor(
-                        width: 36, height: 36),
-                    padding: EdgeInsets.zero,
-                  ),
-                ],
               ),
-            ),
 
-            // Progress indicator
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 24),
-              child: prayedThisMonth == null
-                  ? const SizedBox(height: 6)
-                  : Column(
-                      children: [
-                        _ProgressBar(
-                          progress: (prayedThisMonth / (daysInMonth * 5))
-                              .clamp(0.0, 1.0),
-                        ),
-                        const SizedBox(height: 6),
-                        Align(
-                          alignment: Alignment.centerRight,
-                          child: Text(
-                            '$prayedThisMonth/${daysInMonth * 5}',
-                            style: const TextStyle(
-                              color: Colors.white70,
-                              fontSize: 13,
-                              fontFamily: 'Inter',
-                              fontWeight: FontWeight.w400,
-                            ),
+              const SizedBox(height: 16),
+
+              // Calendar grid with days as rows, prayers as columns
+              Expanded(
+                child: monthDetailAsync.when(
+                  loading: () => const Center(
+                    child: CircularProgressIndicator(color: AppColors.primary),
+                  ),
+                  error: (e, _) => Center(
+                    child: Text('Error: $e',
+                        style: const TextStyle(color: AppColors.ink)),
+                  ),
+                  data: (detail) => LayoutBuilder(
+                    builder: (context, constraints) => SingleChildScrollView(
+                      child: ConstrainedBox(
+                        constraints:
+                            BoxConstraints(minHeight: constraints.maxHeight),
+                        child: Align(
+                          alignment: Alignment.bottomCenter,
+                          child: _CalendarGrid(
+                            detail: detail,
+                            year: year,
+                            month: month,
+                            daysInMonth: daysInMonth,
+                            levelView: ref.watch(statsLevelGridProvider),
                           ),
                         ),
-                      ],
-                    ),
-            ),
-
-            const SizedBox(height: 16),
-
-            // Calendar grid with days as rows, prayers as columns
-            Expanded(
-              child: monthDetailAsync.when(
-                loading: () => const Center(
-                  child: CircularProgressIndicator(color: Colors.white),
-                ),
-                error: (e, _) => Center(
-                  child: Text('Error: $e', style: const TextStyle(color: Colors.white)),
-                ),
-                data: (detail) => LayoutBuilder(
-                  builder: (context, constraints) => SingleChildScrollView(
-                    child: ConstrainedBox(
-                      constraints:
-                          BoxConstraints(minHeight: constraints.maxHeight),
-                      child: Align(
-                        alignment: Alignment.bottomCenter,
-                        child: _CalendarGrid(
-                          detail: detail,
-                          year: year,
-                          month: month,
-                          daysInMonth: daysInMonth,
-                          levelView: ref.watch(statsLevelGridProvider),
-                        ),
                       ),
                     ),
                   ),
                 ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );
@@ -235,8 +252,12 @@ class _MonthPickerDialogState extends State<_MonthPickerDialog> {
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
-      backgroundColor: const Color(0xFF2B1552),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+      backgroundColor: Colors.white,
+      surfaceTintColor: Colors.transparent,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(20),
+        side: const BorderSide(color: AppColors.frame),
+      ),
       contentPadding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
       content: SizedBox(
         width: 280,
@@ -248,13 +269,13 @@ class _MonthPickerDialogState extends State<_MonthPickerDialog> {
               children: [
                 IconButton(
                   onPressed: () => setState(() => _year -= 1),
-                  icon: const Icon(Icons.chevron_left, color: Colors.white),
+                  icon: const Icon(Icons.chevron_left, color: AppColors.ink),
                   tooltip: 'Previous year',
                 ),
                 Text(
                   '$_year',
                   style: const TextStyle(
-                    color: Colors.white,
+                    color: AppColors.ink,
                     fontSize: 18,
                     fontFamily: 'Inter',
                     fontWeight: FontWeight.w600,
@@ -262,7 +283,7 @@ class _MonthPickerDialogState extends State<_MonthPickerDialog> {
                 ),
                 IconButton(
                   onPressed: () => setState(() => _year += 1),
-                  icon: const Icon(Icons.chevron_right, color: Colors.white),
+                  icon: const Icon(Icons.chevron_right, color: AppColors.ink),
                   tooltip: 'Next year',
                 ),
               ],
@@ -307,19 +328,31 @@ class _MonthTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Material(
-      color: selected ? const Color(0xFF00E5A0) : Colors.white12,
-      borderRadius: BorderRadius.circular(10),
+      color: Colors.transparent,
       child: InkWell(
         onTap: onTap,
         borderRadius: BorderRadius.circular(10),
-        child: Center(
-          child: Text(
-            label,
-            style: TextStyle(
-              color: selected ? Colors.black : Colors.white,
-              fontSize: 13,
-              fontFamily: 'Inter',
-              fontWeight: FontWeight.w500,
+        child: Ink(
+          decoration: BoxDecoration(
+            color: selected ? null : AppColors.track,
+            gradient: selected
+                ? const LinearGradient(
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                    colors: [AppColors.accentStart, AppColors.accentEnd],
+                  )
+                : null,
+            borderRadius: BorderRadius.circular(10),
+          ),
+          child: Center(
+            child: Text(
+              label,
+              style: TextStyle(
+                color: selected ? Colors.white : AppColors.ink,
+                fontSize: 13,
+                fontFamily: 'Inter',
+                fontWeight: FontWeight.w600,
+              ),
             ),
           ),
         ),
@@ -338,7 +371,7 @@ class _ProgressBar extends StatelessWidget {
     return Container(
       height: 4,
       decoration: BoxDecoration(
-        color: Colors.white.withValues(alpha: 0.15),
+        color: AppColors.track,
         borderRadius: BorderRadius.circular(2),
       ),
       child: FractionallySizedBox(
@@ -346,7 +379,9 @@ class _ProgressBar extends StatelessWidget {
         widthFactor: progress,
         child: Container(
           decoration: BoxDecoration(
-            color: const Color(0xFF00E5A0),
+            gradient: const LinearGradient(
+              colors: [AppColors.accentStart, AppColors.accentEnd],
+            ),
             borderRadius: BorderRadius.circular(2),
           ),
         ),
@@ -379,8 +414,13 @@ class _CalendarGrid extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 20),
       child: Container(
         decoration: const BoxDecoration(
-          color: Color(0xFFE2FFF2),
+          color: Colors.white,
           borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+          border: Border(
+            top: BorderSide(color: AppColors.cardBorder),
+            left: BorderSide(color: AppColors.cardBorder),
+            right: BorderSide(color: AppColors.cardBorder),
+          ),
         ),
         padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 20),
         child: Column(
@@ -392,7 +432,7 @@ class _CalendarGrid extends StatelessWidget {
                 ? const _LevelHeaderRow()
                 : const _HeaderRow(prayerLabels: prayerLabels),
             const SizedBox(height: 6),
-            Container(height: 1, color: Colors.black12),
+            Container(height: 1, color: AppColors.cardBorder),
             const SizedBox(height: 4),
             // Scrollable list of day rows - fits all days without scrolling
             ListView.builder(
@@ -437,7 +477,7 @@ class _LevelHeaderRow extends StatelessWidget {
           width: 32,
           height: 20,
           decoration: const BoxDecoration(
-            border: Border(right: BorderSide(color: Colors.black12)),
+            border: Border(right: BorderSide(color: AppColors.cardBorder)),
           ),
         ),
         ...List.generate(5, (index) {
@@ -452,7 +492,7 @@ class _LevelHeaderRow extends StatelessWidget {
                   width: width,
                   height: height,
                   decoration: BoxDecoration(
-                    color: Colors.black.withValues(
+                    color: AppColors.ink.withValues(
                       alpha: 0.4 + index * 0.12,
                     ),
                     borderRadius: BorderRadius.circular(1.5),
@@ -493,13 +533,13 @@ class _LevelRow extends StatelessWidget {
           height: 18,
           alignment: Alignment.center,
           decoration: const BoxDecoration(
-            border: Border(right: BorderSide(color: Colors.black12)),
+            border: Border(right: BorderSide(color: AppColors.cardBorder)),
           ),
           child: Text(
             '$day',
             textAlign: TextAlign.center,
             style: const TextStyle(
-              color: Colors.black,
+              color: AppColors.inkSubtle,
               fontSize: 11,
               fontFamily: 'Inter',
               fontWeight: FontWeight.w500,
@@ -517,9 +557,8 @@ class _LevelRow extends StatelessWidget {
                   height: 14,
                   decoration: BoxDecoration(
                     color: filled
-                        ? const Color(0xFF12261C)
-                        : const Color(0xFF12261C)
-                            .withValues(alpha: 0.12),
+                        ? AppColors.ink
+                        : AppColors.ink.withValues(alpha: 0.12),
                     shape: BoxShape.circle,
                   ),
                 ),
@@ -546,7 +585,7 @@ class _HeaderRow extends StatelessWidget {
           width: 32,
           height: 20,
           decoration: const BoxDecoration(
-            border: Border(right: BorderSide(color: Colors.black12)),
+            border: Border(right: BorderSide(color: AppColors.cardBorder)),
           ),
         ),
         // Prayer initials
@@ -555,7 +594,7 @@ class _HeaderRow extends StatelessWidget {
                 child: Text(
                   label,
                   style: const TextStyle(
-                    color: Colors.black87,
+                    color: AppColors.ink,
                     fontSize: 12,
                     fontFamily: 'Inter',
                     fontWeight: FontWeight.w700,
@@ -589,13 +628,13 @@ class _DayRow extends StatelessWidget {
           height: 18,
           alignment: Alignment.center,
           decoration: const BoxDecoration(
-            border: Border(right: BorderSide(color: Colors.black12)),
+            border: Border(right: BorderSide(color: AppColors.cardBorder)),
           ),
           child: Text(
             '$day',
             textAlign: TextAlign.center,
             style: const TextStyle(
-              color: Colors.black,
+              color: AppColors.inkSubtle,
               fontSize: 11,
               fontFamily: 'Inter',
               fontWeight: FontWeight.w500,
@@ -629,7 +668,7 @@ class _PrayerDot extends StatelessWidget {
       width: 14,
       height: 14,
       decoration: BoxDecoration(
-        color: isDone ? Colors.black : Colors.grey[300],
+        color: isDone ? AppColors.ink : AppColors.track,
         shape: BoxShape.circle,
       ),
     );
