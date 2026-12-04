@@ -1,5 +1,4 @@
-import 'package:frontend/features/prayers/ui/screens/isha_screen.dart';
-import 'package:frontend/features/prayers/ui/screens/fazr_screen.dart';
+import 'package:frontend/features/prayers/ui/screens/prayer_screen.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -93,6 +92,9 @@ class MarkScreen extends ConsumerWidget {
   }
 }
 
+Finder findPrayerScreen(String prayer) => find.byWidgetPredicate(
+    (widget) => widget is PrayerScreen && widget.prayer == prayer);
+
 void main() {
   testWidgets(
       'cold launch opens Isha; automatic screen follows refreshed prayer',
@@ -110,13 +112,13 @@ void main() {
       locationSyncProvider.overrideWithValue(() async => false),
     ], child: App(secureStorage: storage)));
     await tester.pumpAndSettle();
-    expect(find.byType(IshaScreen), findsOneWidget);
+    expect(findPrayerScreen('isha'), findsOneWidget);
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
     repo.currentPrayer = 'fazr';
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
     await tester.pumpAndSettle();
-    expect(find.byType(FazrScreen), findsOneWidget);
-    final router = GoRouter.of(tester.element(find.byType(FazrScreen)));
+    expect(findPrayerScreen('fazr'), findsOneWidget);
+    final router = GoRouter.of(tester.element(findPrayerScreen('fazr')));
     router.go('/home');
     await tester.pumpAndSettle();
     router.push('/fazr');
@@ -126,7 +128,7 @@ void main() {
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
     await tester.pumpAndSettle();
     // A deliberately selected historical prayer must not be replaced.
-    expect(find.byType(FazrScreen), findsOneWidget);
+    expect(findPrayerScreen('fazr'), findsOneWidget);
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pumpAndSettle();
   });

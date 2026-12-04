@@ -9,12 +9,13 @@ app = FastAPI(
     docs_url="/docs" if settings.ENVIRONMENT == "development" else None,
 )
 
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=["*"],
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
+if settings.cors_origins:
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=settings.cors_origins,
+        allow_methods=["*"],
+        allow_headers=["*"],
+    )
 
 app.include_router(auth.router, prefix="/api/v1")
 app.include_router(prayers.router, prefix="/api/v1")

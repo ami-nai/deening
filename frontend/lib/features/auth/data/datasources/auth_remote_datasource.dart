@@ -1,6 +1,5 @@
 import 'package:dio/dio.dart';
 import 'package:frontend/core/constants/api_constants.dart';
-import '../../../../core/constants/app_constants.dart';
 import '../../../../core/error/exceptions.dart';
 import '../models/auth_response_model.dart';
 

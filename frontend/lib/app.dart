@@ -3,11 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:frontend/features/prayers/ui/providers/prayer_provider.dart';
 import 'package:frontend/features/prayers/domain/entities/prayer_status_entity.dart';
-import 'package:frontend/features/prayers/ui/screens/fazr_screen.dart';
-import 'package:frontend/features/prayers/ui/screens/zuhr_screen.dart';
-import 'package:frontend/features/prayers/ui/screens/asr_screen.dart';
-import 'package:frontend/features/prayers/ui/screens/maghrib_screen.dart';
-import 'package:frontend/features/prayers/ui/screens/isha_screen.dart';
+import 'package:frontend/features/prayers/ui/screens/prayer_screen.dart';
 import 'package:go_router/go_router.dart';
 import 'core/api/session_events.dart';
 import 'core/location/location_sync.dart';
@@ -237,26 +233,12 @@ class _AppState extends ConsumerState<App> with WidgetsBindingObserver {
           name: 'prayers',
           builder: (context, state) => const PrayerGridScreen(),
         ),
-        GoRoute(
-            path: '/fazr',
-            name: 'fazr',
-            builder: (context, state) => const FazrScreen()),
-        GoRoute(
-            path: '/zuhr',
-            name: 'zuhr',
-            builder: (context, state) => const ZuhrScreen()),
-        GoRoute(
-            path: '/asr',
-            name: 'asr',
-            builder: (context, state) => const AsrScreen()),
-        GoRoute(
-            path: '/maghrib',
-            name: 'maghrib',
-            builder: (context, state) => const MaghribScreen()),
-        GoRoute(
-            path: '/isha',
-            name: 'isha',
-            builder: (context, state) => const IshaScreen()),
+        for (final prayer in const ['fazr', 'zuhr', 'asr', 'maghrib', 'isha'])
+          GoRoute(
+            path: '/$prayer',
+            name: prayer,
+            builder: (context, state) => PrayerScreen(prayer: prayer),
+          ),
         GoRoute(
           path: '/stats',
           name: 'stats',

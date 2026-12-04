@@ -1,9 +1,11 @@
-from fastapi import APIRouter, Depends, status, HTTPException
+from fastapi import APIRouter, Depends, status, HTTPException, Request
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.dependencies import get_current_user, get_db
 from app.core.security import decode_token
+from app.core import rate_limit
+from app.core.rate_limit import rate_limiter, client_ip
 from app.schemas.auth import(
     RegisterRequest, RegisterResponse,
     LoginRequest, TokenResponse,
@@ -19,12 +21,21 @@ from app.services.session_service import validate_session, token_ids, session_to
 router = APIRouter(prefix="/auth", tags=["auth"])
 
 @router.post("/register", response_model=RegisterResponse, status_code=201)
-async def register(body: RegisterRequest, db: AsyncSession=Depends(get_db)):
+async def register(body: RegisterRequest, request: Request, db: AsyncSession=Depends(get_db)):
+    rate_limiter.hit(f"register:ip:{client_ip(request)}", rate_limit.REGISTER_PER_IP)
     return await register_user(body, db)
 
 @router.post("/login", response_model=TokenResponse)
-async def login(body: LoginRequest, db: AsyncSession = Depends(get_db)):
-    return await login_user(body, db)
+async def login(body: LoginRequest, request: Request, db: AsyncSession = Depends(get_db)):
+    rate_limiter.hit(f"login:ip:{client_ip(request)}", rate_limit.LOGIN_PER_IP)
+    account_key = f"login:account:{body.username.lower()}"
+    rate_limiter.check(account_key, rate_limit.LOGIN_FAILURES_PER_ACCOUNT)
+    try:
+        return await login_user(body, db)
+    except HTTPException as error:
+        if error.status_code == status.HTTP_401_UNAUTHORIZED:
+            rate_limiter.record(account_key, rate_limit.LOGIN_FAILURES_PER_ACCOUNT)
+        raise
 
 @router.post("/refresh", response_model=TokenResponse)
 async def refresh(body: RefreshRequest, db: AsyncSession = Depends(get_db)):
@@ -54,14 +65,25 @@ async def logout(body: RefreshRequest, db: AsyncSession = Depends(get_db)):
     await revoke_session(body.refresh_token, db)
 
 
-@router.post("/recover") # Why TokenResponse is needed here as it's not sending tokenResponse. Or there is anything else needs to be understand 
-async def recover(body: RecoverRequest, db: AsyncSession=Depends(get_db)):
-    result = await send_recovery_code(body.email, db)
+@router.post("/recover")
+async def recover(body: RecoverRequest, request: Request, db: AsyncSession=Depends(get_db)):
+    rate_limiter.hit(f"recover:ip:{client_ip(request)}", rate_limit.RECOVER_PER_IP)
+    rate_limiter.hit(f"recover:email:{str(body.email).lower()}", rate_limit.RECOVER_PER_EMAIL)
+    await send_recovery_code(body.email, db)
     return {"message": "If this email is registered, a code has been sent"}
 
 @router.post("/reset", status_code=200)
-async def reset(body: ResetPasswordRequest, db: AsyncSession=Depends(get_db)):
-    await reset_password(body.email, body.code, body.new_password, db)
+async def reset(body: ResetPasswordRequest, request: Request, db: AsyncSession=Depends(get_db)):
+    rate_limiter.hit(f"reset:ip:{client_ip(request)}", rate_limit.RESET_PER_IP)
+    email_key = f"reset:email:{str(body.email).lower()}"
+    # 5 guesses per 15 minutes makes a 6-digit code impractical to brute-force.
+    rate_limiter.check(email_key, rate_limit.RESET_FAILURES_PER_EMAIL)
+    try:
+        await reset_password(body.email, body.code, body.new_password, db)
+    except HTTPException as error:
+        if error.status_code == status.HTTP_400_BAD_REQUEST:
+            rate_limiter.record(email_key, rate_limit.RESET_FAILURES_PER_EMAIL)
+        raise
     return {"message": "Password reset successful"}
 
 @router.get("/me")

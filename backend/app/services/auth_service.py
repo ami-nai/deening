@@ -5,7 +5,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.security import(
-    hash_password, verify_password, generate_recovery_code,
+    hash_password, verify_password, generate_recovery_code, codes_match,
 )
 from app.core.email import send_recovery_email
 from app.core.config import settings
@@ -92,7 +92,7 @@ async def reset_password(email: str, code: str, new_password: str, db: AsyncSess
             detail="Invalid or expired code",
         )
     
-    if user.recovery_code != code:
+    if not codes_match(user.recovery_code, code):
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Invalid or expired code",

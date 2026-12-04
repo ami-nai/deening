@@ -66,6 +66,11 @@ class ErrorInterceptor extends Interceptor {
           message: 'Not found',
           code: '404',
         );
+      case 429:
+        return ServerException(
+          message: 'Too many attempts. Please wait a few minutes and try again.',
+          code: '429',
+        );
       case 500:
       case 502:
       case 503:

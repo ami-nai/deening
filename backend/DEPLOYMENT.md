@@ -20,8 +20,13 @@ Configure these values in the host's secret/environment settings, not in the ima
 - `ENVIRONMENT`: `production`.
 - `RESEND_API_KEY`: your email provider API key.
 - `EMAIL_FROM`: an authorized sender for recovery emails.
-- `REDIS_URL`: required by current settings, but no application code currently uses
-  Redis. `redis://localhost:6379/0` is sufficient until background tasks are added.
+- `CORS_ORIGINS` (optional): comma-separated browser origins allowed to call the
+  API. The mobile app does not need CORS; leave it empty unless a web client is added.
+- `FORWARDED_ALLOW_IPS`: the address of the host's reverse proxy (or `*` if only the
+  proxy can reach the container). Uvicorn then uses the real client IP from
+  `X-Forwarded-For`, which the auth rate limits depend on; without it every user
+  shares the proxy's limit.
+- `REDIS_URL` (optional): reserved for future background jobs; nothing uses it yet.
 - `PORT`: supplied by the host; defaults to `8000`.
 
 The image excludes local environment files and runs as an unprivileged user.
@@ -32,6 +37,9 @@ Run `alembic upgrade head` once as the release/pre-deploy command against the
 configured database, before starting the new application version. Do not run
 migrations concurrently in every replica. Both migrations and the application
 use `DATABASE_URL`; migrations use the synchronous PostgreSQL driver.
+
+Run a single application process. Auth rate limits are counted in memory per
+process; move them to Redis before adding workers or replicas.
 
 Use `/health` as the HTTP health check. It checks the application process, not
 its database. Also verify authentication and prayer reads/writes after deployment.

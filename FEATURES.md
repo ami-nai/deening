@@ -1,8 +1,8 @@
 # Deening — Feature Status
 
-Last updated: 2026-11-20
+Last updated: 2026-12-04
 
-This document tracks what is implemented, what is partially implemented, and what remains.
+This document tracks what is implemented, what is partially implemented, and what remains. See `ARCHITECTURE.md` for how the pieces fit together.
 
 ## Status Legend
 
@@ -11,323 +11,203 @@ This document tracks what is implemented, what is partially implemented, and wha
 | `DONE` | Implemented and verified by tests or manual checks. |
 | `PARTIAL` | Some implementation exists, but the feature is incomplete or verification is pending. |
 | `TODO` | Not implemented. |
-| `BUG` | Known defect or mismatch that needs fixing. |
 
 ## Feature Summary
 
 | Feature | Backend | Frontend | Overall |
 |---|---|---|---|
-| Authentication core (register, login, refresh, `/me`) | `DONE` | `DONE` | `DONE` |
+| Authentication core (register, login, refresh, logout, `/me`) | `DONE` | `DONE` | `DONE` |
 | Session lifecycle and token refresh | `DONE` | `PARTIAL` | `PARTIAL` |
+| Auth rate limiting | `DONE` | N/A | `DONE` |
 | Password recovery and reset | `DONE` | `PARTIAL` | `PARTIAL` |
 | Prayer log/unlog | `DONE` | `DONE` | `DONE` |
 | Monthly prayer data and daily status | `DONE` | `DONE` | `DONE` |
 | Prayer screens and swipe-to-mark | N/A | `DONE` | `DONE` |
-| Home dashboard | N/A | `PARTIAL` | `PARTIAL` |
-| Prayer times and current-prayer detection | `DONE` | `PARTIAL` | `PARTIAL` |
-| Location and timezone sync | `DONE` | `PARTIAL` | `PARTIAL` |
+| Home dashboard | N/A | `DONE` | `DONE` |
+| Prayer times and current-prayer detection | `DONE` | `DONE` | `DONE` |
+| Location and timezone sync | `DONE` | `DONE` | `DONE` |
 | Statistics and streaks | `DONE` | `PARTIAL` | `PARTIAL` |
 | Tiers and leaderboard | `TODO` | `TODO` | `TODO` |
 | Profile and settings | `TODO` | `TODO` | `TODO` |
 | Notifications and reminders | `TODO` | `TODO` | `TODO` |
 | Offline support | `TODO` | `TODO` | `TODO` |
-| Backend tests and CI | `PARTIAL` | `PARTIAL` | `PARTIAL` |
+| Tests | `PARTIAL` | `PARTIAL` | `PARTIAL` |
+| CI | `TODO` | `TODO` | `TODO` |
+| Deployment | `PARTIAL` | `PARTIAL` | `PARTIAL` |
 
 ## Authentication and Session
 
 ### Done
 
-- Backend registration, login, refresh, and `/auth/me` endpoints.
-- Access and refresh JWTs.
-- Passwords hashed with bcrypt.
-- Flutter login and registration screens with validation.
-- Sign-in accepts a username or registered email in one field; email lookup ignores case and trims surrounding spaces.
-- Tokens stored with `flutter_secure_storage`.
-- Access token attached to API requests automatically.
-- `401` handling now refreshes the token before requests fail.
-- Concurrent `401`s share one refresh request.
-- Original request is retried once after a successful refresh.
-- Refresh failure clears stored tokens and redirects to `/login`.
-- Refresh endpoint validates that the user exists and is active.
-- Backend refresh verified: valid token returns `200`, invalid token returns `401`.
+- Registration, login, refresh, logout and `/auth/me` endpoints.
+- Sign-in accepts a username or registered email in one field; email lookup ignores case and surrounding spaces.
+- Passwords hashed with bcrypt. Registration and reset require 8 characters.
+- Access tokens last 60 minutes and refresh tokens 90 days. Every request also checks the server-side login session, so logout and password reset take effect immediately.
+- Logout revokes only the current login; password reset revokes all of the user's sessions.
+- Flutter stores tokens in `flutter_secure_storage`, attaches the access token, refreshes on `401` (one shared refresh for concurrent requests, retry once), and returns to `/login` when refresh fails.
+- Rate limits on login, registration, recovery and reset (see below).
+- Recovery codes are generated with `secrets` and compared in constant time.
 
-### Partial
+### Rate limits
 
-- Recovery UI now supports requesting/resending a code, resetting a password, and displaying errors. Live email delivery verification remains pending.
-- Recovery and reset use the existing auth repository from the recovery form.
-- Auth state is not restored into `AuthNotifier` on app launch; the router only checks whether a token exists.
-- Home now has a logout button with confirmation, duplicate-submit protection, and storage-error retry. Logout clears session keys and user caches, replaces protected navigation, and revokes the current server session when reachable. Offline logout clears this device and reports that server revocation was not confirmed.
-- Frontend refresh behavior is implemented and `flutter analyze` is clean, but end-to-end device verification with a forced expiry is still pending.
+Counted in memory per backend process (`backend/app/core/rate_limit.py`). Over the limit, the API returns `429` with a `Retry-After` header. The app shows "Too many attempts. Please wait a few minutes and try again."
 
-### Pending
+| Endpoint | Per client IP | Per account / email |
+|---|---|---|
+| `POST /auth/login` | 30 per 15 min | 10 failed logins per 15 min |
+| `POST /auth/register` | 10 per hour | — |
+| `POST /auth/recover` | 10 per hour | 3 emails per 15 min |
+| `POST /auth/reset` | 30 per 15 min | 5 wrong codes per 15 min |
 
-- Verify recovery and reset on a device with a configured email sender.
-- Load the current user on startup.
-- Registration and reset require 8 characters; login accepts any nonempty password, matching the backend.
-- Server sessions are revocable per login; access and refresh requests validate session state. Password reset revokes all sessions. Refresh-token rotation/reuse detection remains pending.
+### Partial / pending
 
-### Bugs and gaps
-
-- Recovery emails now use the requested recipient.
-- The email sender now uses `EMAIL_FROM`; configure an authorized sender for live delivery.
-- No rate limiting on login, registration, or recovery.
+- Live recovery-email delivery has not been verified on a device with a configured sender.
+- Auth state is not restored into `AuthNotifier` on launch; the router only checks whether a token exists. `getMe()` exists in the repository but nothing calls it.
+- Refresh-token rotation and reuse detection.
+- Rate limits are per process. Move them to Redis before running several workers or replicas.
 
 ### Key files
 
-- `backend/app/routers/auth.py`
-- `backend/app/services/auth_service.py`
-- `backend/app/core/security.py`
-- `backend/app/core/email.py`
-- `frontend/lib/core/api/api_client.dart`
-- `frontend/lib/core/api/interceptors/auth_interceptor.dart`
-- `frontend/lib/core/api/session_events.dart`
+- `backend/app/routers/auth.py`, `backend/app/services/auth_service.py`, `backend/app/services/session_service.py`
+- `backend/app/core/security.py`, `backend/app/core/rate_limit.py`, `backend/app/core/email.py`
+- `frontend/lib/core/api/interceptors/auth_interceptor.dart`, `frontend/lib/core/api/session_events.dart`
 - `frontend/lib/features/auth/`
-- `frontend/lib/app.dart`
 
 ## Prayer Tracking
 
 ### Done
 
-- Log a prayer for a date.
-- Unlog a prayer for a date.
-- One row per user, date, and prayer enforced by a unique constraint.
-- Monthly prayer counts.
-- Per-day, per-prayer month detail.
-- Today's prayer status.
-- Prayer screens for Fazr, Zuhr, Asr, Maghrib, and Isha.
-- Swipe-to-mark interaction.
-- Prayer grid screen with previous/next month navigation.
-- Backend stats and month detail verified with `200` responses.
-
-### Partial
-
-- Home has a monthly progress gauge, current streak, prayer cards, and logout menu. Its count follows the backend current month independently of the Stats selection.
-- Prayer grid screen can only log/unlog Fazr for today; other marking happens through the individual prayer screens.
-- Logging and unlogging now invalidate monthly counts, month detail, daily status, and stats. Counts are refetched so duplicate requests cannot inflate the local count.
-- `daily_prayer_row.dart` and `prayer_grid_widget.dart` are empty placeholder files.
+- Log and unlog a prayer for a prayer date; one row per user, date and prayer (unique constraint), so repeats are harmless.
+- Monthly counts, per-day month detail and daily status with the current prayer.
+- One parameterized `PrayerScreen` serves `/fazr`, `/zuhr`, `/asr`, `/maghrib` and `/isha`; per-prayer colours, icon and Isha's stars live in `PrayerScreenTheme`.
+- Swipe-to-mark fetches fresh status first so the correct prayer date is used (Isha after midnight belongs to the previous day).
+- Home dashboard: monthly progress gauge, current streak, five prayer cards for the active prayer day, menu with Location and logout.
+- Logging and unlogging invalidate status, monthly data and stats.
 
 ### Pending
 
-- Full home dashboard with today's prayer state and progress.
 - Better empty states for months with no logs.
-- Optional: edit or backfill prayers from the month grid.
+- Optional: edit or backfill prayers from the month grid. The `/prayers` grid screen can still only log/unlog today's Fazr.
 
 ### Key files
 
-- `backend/app/routers/prayers.py`
-- `backend/app/services/prayer_service.py`
-- `backend/app/models/prayer_log.py`
-- `frontend/lib/features/prayers/`
+- `backend/app/routers/prayers.py`, `backend/app/services/prayer_service.py`, `backend/app/models/prayer_log.py`
+- `frontend/lib/features/prayers/ui/screens/prayer_screen.dart`, `home_screen.dart`
+- `frontend/lib/features/prayers/ui/widgets/` (`home_header.dart`, `month_gauge.dart`, `home_prayer_cards.dart`, `mark_prayer.dart`, `swipe_to_mark.dart`)
 - `frontend/lib/features/prayers/ui/providers/prayer_provider.dart`
 
 ## Prayer Times and Location
 
 ### Done
 
-- Prayer times calculated with `adhanpy`.
-- Current prayer window calculated from location and timezone.
-- Today's status includes the current prayer.
-- Users can store latitude, longitude, and timezone.
-- App syncs GPS location and timezone after the first frame and after sign-in. Location acquisition is bounded and never delays startup.
-- Router can redirect to the current prayer screen once per session.
-
-### Partial
-
-- Location sync is best-effort and silently fails.
-- No in-app UI to grant permission, retry, or manually set location.
-- No manual timezone fallback.
-- Current-prayer redirect only runs for `/home` and only once per app session.
+- Prayer times from `adhanpy` (Muslim World League), aligned to the local date, including date-line regions, DST and polar cases.
+- Automatic GPS checks on launch, sign-in and resume when the last check is 6+ hours old or the timezone changed; updates on 5 km movement or timezone change.
+- Home menu → Location: explicit refresh and city search (Open-Meteo/GeoNames); manual city pauses automatic updates.
+- Failed checks keep saved settings and retry after 15 minutes.
+- The app opens the current prayer's screen once per session if it is unmarked.
 
 ### Pending
 
-- Location permission and error handling UI.
-- Manual location/timezone settings.
-- Retry control for failed location sync.
+- Selectable calculation method and madhab.
+- Configurable polar estimation rule.
 - Optional: prayer-time display on the home screen.
 
 ### Key files
 
-- `backend/app/services/prayer_times.py`
-- `backend/app/routers/users.py`
-- `backend/app/schemas/user.py`
-- `frontend/lib/core/location/location_service.dart`
-- `frontend/lib/main.dart`
+- `backend/app/services/prayer_times.py`, `backend/app/routers/users.py`
+- `frontend/lib/core/location/`
 
 ## Statistics and Streaks
 
 ### Done
 
-- `/api/v1/stats` returns total prayed, current streak, and longest streak.
-- Streaks are calculated from completed days.
-- Stats screen shows total prayers, a progress bar, and a monthly prayer grid.
-- Month detail API feeds the calendar grid.
-- `user_stats` table and total-prayed index exist.
-- Stats endpoint verified with `200`.
-
-### Partial
-
-- Stats screen displays only total prayers; current and longest streaks are fetched but not shown.
-- Stats supports month navigation and a month/year picker.
-- Stats offers prayer-grid and level views for the selected month.
-- Statistics now invalidate after logging or unlogging.
-- Error and loading states are minimal.
+- `/api/v1/stats` returns total prayed, current streak and longest streak (streaks recomputed from fully completed days).
+- Stats screen: month navigation, month/year picker, progress bar, and a per-day grid with a prayer-dot view and a level view.
+- Home shows the current streak.
 
 ### Pending
 
-- Display current and longest streak.
-- Add month navigation to the stats screen.
-- Add empty, error, and retry states.
-- Leaderboard endpoint and UI.
-- Tier calculation and display. `TierBadge`, tier names, and thresholds exist but are unused.
+- Show the longest streak (fetched but not displayed anywhere).
+- Error and retry states on Stats (errors are shown as plain text).
+- Tier calculation and display. `TierBadge`, tier names and thresholds exist but are unused.
+- Leaderboard endpoint and UI (`user_stats.total_prayed` is already indexed for it).
 
 ### Key files
 
-- `backend/app/routers/stats.py`
-- `backend/app/services/prayer_service.py`
-- `backend/app/models/user_stats.py`
-- `frontend/lib/features/stats/`
-- `frontend/lib/shared/widgets/tier_badge.dart`
-- `frontend/lib/core/constants/app_constants.dart`
+- `backend/app/routers/stats.py`, `backend/app/models/user_stats.py`
+- `frontend/lib/features/stats/ui/screens/stats_screen.dart`
+- `frontend/lib/features/stats/ui/widgets/` (`stats_header.dart`, `month_picker_dialog.dart`, `month_calendar_grid.dart`)
+- `frontend/lib/shared/widgets/tier_badge.dart`, `frontend/lib/core/constants/app_constants.dart`
 
-## Profile and Settings
-
-### Status
-
-`TODO`
-
-### Pending
+## Profile and Settings — `TODO`
 
 - Profile screen with username and account information.
-- Manual location and timezone settings.
 - Email management and verification.
 - Notification preferences.
 - Account deletion.
 - App theme and general settings.
 
-## Notifications and Offline Support
+## Notifications and Offline Support — `TODO`
 
-### Status
-
-`TODO`
-
-### Pending
-
-- Prayer reminders and local notifications.
-- Notification permission flow.
-- Offline caching for prayer logs and stats.
-- Background sync and conflict handling.
-- Redis/Celery is present in backend dependencies, but no background tasks use it yet.
+- Prayer reminders and local notifications, with a permission flow.
+- Offline caching for prayer logs and stats; an offline write queue with sync.
+- Celery and Redis are kept in the backend dependencies for these background jobs. Nothing uses them yet, so `REDIS_URL` is optional.
 
 ## Infrastructure, Testing, and Developer Setup
 
 ### Done
 
-- FastAPI backend with PostgreSQL.
-- SQLAlchemy async models and Alembic migrations.
-- Flutter app with Riverpod, GoRouter, Dio, and secure storage.
-- Android internet, location, and cleartext HTTP permissions.
-- Python 3.10 compatibility for prayer enums.
-- Backend virtual environment rebuilt under Python 3.11.
-- Backend compiles successfully with `python -m compileall`.
-- Flutter analyzer passes for the auth and API files changed in the latest work.
-- Flutter test suite passes: 4 tests.
-
-### Partial
-
-- API base URL is configured in `frontend/.env` and must match the machine's current LAN IP for physical devices.
-- The app does not currently read `--dart-define=BASEURL=...`; it only reads the `.env` asset.
-- Backend tests are missing.
-- Frontend tests cover only a small part of the app.
-- Documentation is partly stale. `FLUTTER_SETUP.md` still describes prayers and stats as stubs.
-- CORS allows all origins.
-- No CI pipeline.
-- No Docker or deployment setup.
+- FastAPI + PostgreSQL with async SQLAlchemy and Alembic migrations.
+- Flutter app with Riverpod, GoRouter, Dio and secure storage.
+- Backend Dockerfile and deployment guide (`backend/DEPLOYMENT.md`).
+- API base URL from `--dart-define=BASEURL=...`, falling back to `frontend/.env`.
+- CORS is configured with `CORS_ORIGINS`; development allows any origin, other environments allow none unless listed.
+- Backend tests (`backend/tests`): sessions/logout, login identifiers, rate limits, locations, prayer dates across regions and DST, recovery email.
+- Frontend tests (`frontend/test`): auth flow, logout, location screen and sync, prayer provider, routing review fixes.
 
 ### Pending
 
-- Backend unit and integration tests.
-- Frontend tests for auth refresh, interceptors, and prayer flows.
-- CI for formatting, analysis, tests, and migrations.
-- Docker/deployment configuration.
-- Stable base URL configuration, such as `adb reverse` or `--dart-define` support.
-- Update the README files to reflect the current feature set.
-- Optional: environment-specific configuration for CORS and API hosts.
-
-## Recently Completed
-
-- Replaced `enum.StrEnum` with a Python 3.10-compatible `str, Enum`.
-- Recreated the backend virtual environment after it was moved from its original path.
-- Diagnosed and fixed physical-device API connectivity issues caused by a stale LAN IP.
-- Fixed `AuthInterceptor` ordering so refresh runs before error mapping.
-- Added single-flight refresh so concurrent requests share one refresh.
-- Added retry-once behavior after a successful refresh.
-- Added session-expiry handling that clears tokens and redirects to login.
-- Fixed `/auth/refresh` so it returns `username` and validates the user.
-- Verified backend refresh, stats, and month detail endpoints.
-- Verified `flutter analyze` and `flutter test`.
-
-## Prioritized Next Steps
-
-### P0 — Fix critical gaps
-
-1. Verify recovery email delivery with the configured sender.
-2. Verify logout on a physical device after rebuilding the app.
-
-### P1 — Complete the core experience
-
-1. Replace the placeholder home screen with a real dashboard.
-2. Show current and longest streaks on the stats screen.
-3. Add month navigation to the stats screen.
-4. Add better loading, empty, error, and retry states.
-
-### P2 — Expand the product
-
-1. Profile and settings screens.
-2. Tier calculation and leaderboard.
-3. Prayer reminders and notifications.
-4. Offline caching and background sync.
-5. Backend and frontend test coverage.
-6. CI and deployment configuration.
+- CI for formatting, analysis, tests and migrations.
+- A hosted deployment (account, hostname, database) and device verification against it.
+- More frontend coverage (interceptor refresh, Stats).
 
 ## Verification Commands
 
 ```bash
-# Backend compile check
-cd backend
-./venv/bin/python -m compileall -q app
+# Backend tests (from backend/, with DATABASE_URL, SECRET_KEY and RESEND_API_KEY set;
+# the tests use in-memory SQLite and do not connect to PostgreSQL)
+python -m unittest tests.test_auth_sessions tests.test_locations tests.test_prayer_dates \
+  tests.test_recovery_email tests.test_rate_limit
 
-# Frontend analysis
+# Frontend analysis and tests
 cd frontend
 flutter analyze
-
-# Frontend tests
 flutter test
 
 # Backend health
 curl http://127.0.0.1:8000/health
-
-# Refresh a token (replace TOKEN with a valid refresh token)
-curl -X POST http://127.0.0.1:8000/api/v1/auth/refresh \
-  -H 'Content-Type: application/json' \
-  -d '{"refresh_token":"TOKEN"}'
-
-# Stats with a valid access token
-curl http://127.0.0.1:8000/api/v1/stats \
-  -H 'Authorization: Bearer ACCESS_TOKEN'
 ```
 
 ## Environment Notes
 
-- Physical Android/iOS devices must be on the same network as the backend machine.
-- The backend must bind to `0.0.0.0` for physical devices:
-  `uvicorn app.main:app --reload --host 0.0.0.0 --port 8000`.
-- `frontend/.env` must contain the current LAN IP, for example:
-  `BASEURL='http://192.168.0.111:8000'`.
-- For USB-connected Android, `adb reverse tcp:8000 tcp:8000` with
-  `BASEURL='http://127.0.0.1:8000'` avoids changing LAN IPs.
-- LAN IPs can change when switching networks; re-check with `ip -4 addr`.
+- Physical devices must reach the backend: same network with the backend bound to `0.0.0.0`
+  (`uvicorn app.main:app --reload --host 0.0.0.0 --port 8000`), or `adb reverse tcp:8000 tcp:8000`
+  with `BASEURL='http://127.0.0.1:8000'`.
+- LAN IPs change between networks; update `frontend/.env` or pass `--dart-define=BASEURL=...`.
 
-## Logout rollout (2026-11-18)
+## Change Log
+
+### Cleanup and hardening (2026-12-04)
+
+- Merged the five prayer screens into one `PrayerScreen`; routes and visuals are unchanged.
+- Split `home_screen.dart` and `stats_screen.dart` into widget files; removed empty placeholder widgets.
+- Added in-memory rate limits on login, registration, recovery and reset.
+- Access tokens now last 60 minutes (was 7 days); the app refreshes them automatically.
+- CORS origins are configurable; production allows none by default.
+- `REDIS_URL` is optional.
+- Recovery codes use `secrets` and constant-time comparison.
+
+### Logout rollout (2026-11-18)
 
 - Migration `a391ef42b780` creates `auth_sessions`; apply it before deploying the updated backend.
 - Tokens issued before this change have no session ID and require a fresh login.
@@ -337,7 +217,7 @@ curl http://127.0.0.1:8000/api/v1/stats \
 - Offline logout cannot revoke tokens on the server; server sessions remain valid until expiry or later revocation. The app reports this explicitly.
 - Rebuild/reinstall the Flutter app to receive the homepage button.
 
-## Review fixes (2026-11-20)
+### Review fixes (2026-11-20)
 
 - Prayer marking fetches the backend date immediately before writing and returns home safely even from a root/redirected prayer route.
 - Foreground status refresh runs every minute and on app resume; timers stop while the app is inactive.

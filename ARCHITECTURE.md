@@ -1,6 +1,6 @@
 # Deening architecture
 
-Updated November 25, 2026.
+Updated December 4, 2026.
 
 Deening has three main parts: Flutter on the phone, a FastAPI backend, and a PostgreSQL database. The phone displays the interface; the backend calculates prayer status and manages saved data.
 
@@ -139,7 +139,7 @@ Prayer schedules use the installed `adhanpy` library. Solar schedules are aligne
 
 ## Authentication and local storage
 
-Secure storage on the phone holds login tokens and account-specific location preferences. Authenticated API requests carry an access token; the backend checks both the token and its associated database session. Token refresh is handled by the HTTP authentication interceptor. Logout clears the local session and attempts to revoke the corresponding server session.
+Secure storage on the phone holds login tokens and account-specific location preferences. Authenticated API requests carry an access token; the backend checks both the token and its associated database session. Access tokens last 60 minutes; token refresh is handled by the HTTP authentication interceptor. Login, registration, recovery and reset are rate-limited in memory (`backend/app/core/rate_limit.py`). Logout clears the local session and attempts to revoke the corresponding server session.
 
 Riverpod keeps temporary UI data in memory. Permanent prayer history lives in PostgreSQL.
 
@@ -157,4 +157,5 @@ Location preferences and freshness are stored per account on each device; the ac
 - Prayer calculations currently use the Muslim World League method. Selecting regional calculation methods or madhabs is not yet implemented.
 - Unsupported polar calculations return no automatic prayer rather than guessing. A configurable polar estimation rule is not yet implemented.
 - Tracking completion does not classify a prayer as on-time or late. The app's active window extends until the next prayer, including Isha until Fajr.
+- Auth rate limits are kept in memory per backend process, so they assume a single process.
 - Updating Flutter source requires rebuilding and installing the app. Restarting the backend alone does not update an installed app's screens or routing logic.
