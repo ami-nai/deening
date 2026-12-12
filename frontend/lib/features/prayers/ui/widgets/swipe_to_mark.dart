@@ -2,12 +2,21 @@ import 'package:flutter/material.dart';
 
 /// Wraps a prayer screen's icon (sun/moon) so it can be dragged horizontally.
 /// The icon follows the finger; releasing past a rightward threshold fires
-/// [onMark]. Otherwise it springs back to center.
+/// [onMark]. Otherwise it springs back to center. When [marked], dragging is
+/// off and a check badge sits on the icon. When not [enabled], it stays put.
 class SwipeToMark extends StatefulWidget {
   final Widget icon;
   final Future<void> Function() onMark;
+  final bool marked;
+  final bool enabled;
 
-  const SwipeToMark({super.key, required this.icon, required this.onMark});
+  const SwipeToMark({
+    super.key,
+    required this.icon,
+    required this.onMark,
+    this.marked = false,
+    this.enabled = true,
+  });
 
   @override
   State<SwipeToMark> createState() => _SwipeToMarkState();
@@ -31,8 +40,18 @@ class _SwipeToMarkState extends State<SwipeToMark>
       vsync: this,
       duration: const Duration(milliseconds: 350),
     )..addListener(() {
-      if (mounted) setState(() {});
-    });
+        if (mounted) setState(() {});
+      });
+  }
+
+  @override
+  void didUpdateWidget(SwipeToMark oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    // The mark landed: bring the icon home so the check badge sits on it.
+    if (!oldWidget.marked && widget.marked) {
+      _held = false;
+      _animateBack();
+    }
   }
 
   @override
@@ -41,15 +60,20 @@ class _SwipeToMarkState extends State<SwipeToMark>
     super.dispose();
   }
 
+  bool get _locked => _busy || widget.marked || !widget.enabled;
+
   void _onDragUpdate(DragUpdateDetails details) {
-    if (_busy) return;
+    if (_locked) return;
     _controller.stop();
     _dragDx = (_dragDx + (details.primaryDelta ?? 0)).clamp(0.0, _maxDrag);
     _controller.value = _dragDx / _maxDrag;
   }
 
   Future<void> _onDragEnd(DragEndDetails details) async {
-    if (_busy) return;
+    if (_locked) {
+      if (!_busy) _animateBack();
+      return;
+    }
 
     final velocity = details.primaryVelocity ?? 0;
     if (velocity >= 350 || _dragDx >= _threshold) {
@@ -90,7 +114,32 @@ class _SwipeToMarkState extends State<SwipeToMark>
             offset: Offset(dx, 0),
             child: widget.icon,
           ),
-          if (_busy) const CircularProgressIndicator(),
+          if (_busy && !widget.marked) const CircularProgressIndicator(),
+          if (widget.marked)
+            Positioned(
+              right: 0,
+              bottom: 0,
+              child: TweenAnimationBuilder<double>(
+                tween: Tween(begin: 0, end: 1),
+                duration: const Duration(milliseconds: 420),
+                curve: Curves.easeOutBack,
+                builder: (context, scale, child) =>
+                    Transform.scale(scale: scale, child: child),
+                child: Container(
+                  width: 44,
+                  height: 44,
+                  decoration: const BoxDecoration(
+                    color: Colors.white,
+                    shape: BoxShape.circle,
+                    boxShadow: [
+                      BoxShadow(color: Color(0x33000000), blurRadius: 12),
+                    ],
+                  ),
+                  child: const Icon(Icons.check_rounded,
+                      color: Color(0xFF2E9E6A), size: 28),
+                ),
+              ),
+            ),
         ],
       ),
     );

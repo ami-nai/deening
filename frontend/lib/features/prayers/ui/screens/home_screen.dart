@@ -1,18 +1,22 @@
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import 'package:intl/intl.dart';
 
 import '../../../auth/ui/providers/auth_provider.dart';
-import '../../../../shared/theme/app_colors.dart';
+import '../../../../shared/theme/sky_theme.dart';
 import '../../../stats/ui/providers/stats_provider.dart';
 import '../providers/prayer_provider.dart';
+import '../widgets/day_arc.dart';
 import '../widgets/home_header.dart';
-import '../widgets/home_prayer_cards.dart';
-import '../widgets/month_gauge.dart';
+import '../widgets/home_today.dart';
+import '../widgets/month_summary.dart';
+import '../widgets/sky_background.dart';
 
+/// Home is the sky at the current prayer: the prayer's name, the day drawn as
+/// the sun's path with the five prayers on it, and the month below.
 class HomeScreen extends ConsumerStatefulWidget {
   const HomeScreen({super.key});
 
@@ -21,6 +25,8 @@ class HomeScreen extends ConsumerStatefulWidget {
 }
 
 class _HomeScreenState extends ConsumerState<HomeScreen> {
+  static const _side = 24.0;
+
   bool _loggingOut = false;
 
   Future<void> _logout() async {
@@ -67,105 +73,142 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final status = ref.watch(prayerStatusProvider).valueOrNull;
-    final stats = ref.watch(statsNotifierProvider).valueOrNull;
+    final statusAsync = ref.watch(prayerStatusProvider);
+    final status = statusAsync.valueOrNull;
+    final month = ref.watch(homeMonthDaysProvider).valueOrNull;
+    final streak = ref.watch(statsNotifierProvider).valueOrNull?.currentStreak;
 
-    final prayerFlags = status?.actionablePrayers ?? const <String, bool>{};
-    final now = DateTime.tryParse(status?.date ?? '') ?? DateTime.now();
-    final daysInMonth = DateTime(now.year, now.month + 1, 0).day;
-    final goal = daysInMonth * 5;
-    final total = ref.watch(homeMonthCountProvider).valueOrNull ?? 0;
-    final streak = stats?.currentStreak ?? 0;
-    final progress = goal == 0 ? 0.0 : (total / goal).clamp(0.0, 1.0);
+    final current = status?.currentPrayer;
+    final palette = SkyTheme.forPrayer(current);
 
-    return Scaffold(
-      backgroundColor: AppColors.canvas,
-      body: Container(
-        decoration: const BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
-            colors: [
-              AppColors.canvasGradientStart,
-              AppColors.canvasGradientEnd
-            ],
-          ),
+    final HomeTodayState todayState;
+    VoidCallback? onTodayTap;
+    if (status == null) {
+      todayState =
+          statusAsync.hasError ? HomeTodayState.failed : HomeTodayState.loading;
+      if (statusAsync.hasError) {
+        onTodayTap = () => ref.invalidate(prayerStatusProvider);
+      }
+    } else if (current == null) {
+      todayState = HomeTodayState.noLocation;
+      onTodayTap = () => context.push('/location');
+    } else {
+      todayState = status.isCurrentPrayerMarked
+          ? HomeTodayState.marked
+          : HomeTodayState.unmarked;
+      onTodayTap = () => context.push('/$current');
+    }
+
+    final padding = MediaQuery.paddingOf(context);
+
+    // One animation drives the sky and everything drawn over it, so text
+    // never sits in the wrong colour while the sky changes.
+    return TweenAnimationBuilder<SkyPalette>(
+      tween: SkyTween(end: palette),
+      duration: MediaQuery.of(context).disableAnimations
+          ? Duration.zero
+          : const Duration(milliseconds: 1400),
+      curve: Curves.easeInOut,
+      builder: (context, sky, _) => AnnotatedRegion<SystemUiOverlayStyle>(
+        value: (sky.isLightSky
+                ? SystemUiOverlayStyle.dark
+                : SystemUiOverlayStyle.light)
+            .copyWith(
+          statusBarColor: Colors.transparent,
+          systemNavigationBarColor: sky.deep,
+          systemNavigationBarIconBrightness:
+              sky.groundInk.computeLuminance() > 0.5
+                  ? Brightness.light
+                  : Brightness.dark,
         ),
-        child: SafeArea(
-          child: Column(
-            children: [
-              HomeHeader(
-                monthLabel: DateFormat('MMMM yyyy').format(now),
-                onLogout: _loggingOut ? null : _logout,
+        child: Scaffold(
+          backgroundColor: sky.deep,
+          body: LayoutBuilder(builder: (context, constraints) {
+            final width = constraints.maxWidth;
+            final height = constraints.maxHeight;
+
+            // Fixed bands: header and today at the top, the month at the
+            // bottom. The sun's path is centred in the space between them.
+            final headerTop = padding.top + 10;
+            final todayTop = headerTop + 64;
+            final todayBottom =
+                todayTop + 22 + 6 + (width * 0.2).clamp(56.0, 86.0) * 1.05 + 30;
+            final summaryHeight = 30 + 16 + 44.0;
+            final summaryTop = height - padding.bottom - 28 - summaryHeight;
+
+            // The path block: room for the label above Zuhr, the arc, and
+            // Fajr/Isha with their labels below the horizon. Short screens
+            // shrink the arc rather than crowd the text around it.
+            const above = 46.0;
+            const below = 58.0;
+            final available = summaryTop - todayBottom;
+            final radius =
+                math.min(width * 0.42, (available - above - below) / 1.28);
+            final blockHeight = above + radius * 1.28 + below;
+            final horizonY = todayBottom +
+                math.max(0.0, (available - blockHeight) / 2) +
+                above +
+                radius;
+
+            final geometry = DayArcGeometry(
+              center: Offset(width / 2, horizonY),
+              radius: radius,
+              width: width,
+            );
+
+            return SkyBackground(
+              palette: sky,
+              horizonY: horizonY,
+              child: Stack(
+                children: [
+                  Positioned.fill(
+                    child: DayArc(
+                      geometry: geometry,
+                      palette: sky,
+                      prayed: status?.actionablePrayers ?? const {},
+                      kaza: status?.kazaPrayers ?? const [],
+                      currentPrayer: current,
+                      onOpenPrayer: (prayer) => context.push('/$prayer'),
+                    ),
+                  ),
+                  Positioned(
+                    left: _side,
+                    right: _side - 4,
+                    top: headerTop,
+                    child: HomeHeader(
+                      ink: sky.skyInk,
+                      onLogout: _loggingOut ? null : _logout,
+                    ),
+                  ),
+                  Positioned(
+                    left: _side,
+                    right: _side,
+                    top: todayTop,
+                    child: HomeToday(
+                      state: todayState,
+                      prayer: current,
+                      width: width,
+                      ink: sky.skyInk,
+                      onTap: onTodayTap,
+                    ),
+                  ),
+                  Positioned(
+                    left: _side,
+                    right: _side - 6,
+                    top: summaryTop,
+                    child: MonthSummary(
+                      ink: sky.groundInk,
+                      month: month,
+                      streak: streak ?? 0,
+                      onTap: () => context.push('/stats'),
+                    ),
+                  ),
+                ],
               ),
-              if (status != null && status.currentPrayer == null)
-                TextButton.icon(
-                  onPressed: () => context.push('/location'),
-                  icon: const Icon(Icons.location_on_outlined),
-                  label: const Text('Set location for prayer times'),
-                ),
-              Expanded(
-                child: LayoutBuilder(
-                  builder: (context, constraints) {
-                    final size = math
-                        .min(constraints.maxWidth * 0.72, constraints.maxHeight)
-                        .clamp(120.0, 300.0);
-                    return Center(
-                      child: MonthGauge(
-                        size: size,
-                        total: total,
-                        goal: goal,
-                        progress: progress,
-                        onTap: () => context.push('/stats'),
-                      ),
-                    );
-                  },
-                ),
-              ),
-              _StreakLine(streak: streak),
-              const SizedBox(height: 24),
-              HomePrayerCards(
-                flags: prayerFlags,
-                currentPrayer: status?.currentPrayer,
-              ),
-              const SizedBox(height: 44),
-            ],
-          ),
+            );
+          }),
         ),
       ),
-    );
-  }
-}
-
-class _StreakLine extends StatelessWidget {
-  final int streak;
-
-  const _StreakLine({required this.streak});
-
-  @override
-  Widget build(BuildContext context) {
-    return Column(
-      children: [
-        const Text(
-          'CURRENT STREAK',
-          style: TextStyle(
-            fontSize: 10,
-            fontWeight: FontWeight.w600,
-            letterSpacing: 1.6,
-            color: AppColors.inkMuted,
-          ),
-        ),
-        const SizedBox(height: 6),
-        Text(
-          '$streak ${streak == 1 ? 'DAY' : 'DAYS'}',
-          style: const TextStyle(
-            fontSize: 20,
-            fontWeight: FontWeight.w700,
-            color: AppColors.ink,
-            letterSpacing: 0.2,
-          ),
-        ),
-      ],
     );
   }
 }

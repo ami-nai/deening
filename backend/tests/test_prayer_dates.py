@@ -8,7 +8,7 @@ from app.schemas.prayer import PrayerStatusResponse
 
 TZ = ZoneInfo('Asia/Dhaka')
 
-def times(lat, lon, day, tz):
+def times(lat, lon, day, tz, calculation=None):
     return {p: datetime(day.year, day.month, day.day, hour, tzinfo=TZ)
             for p, hour in zip(prayer_times.PRAYER_ORDER, [5, 12, 15, 18, 19])}
 
@@ -29,7 +29,7 @@ class PrayerDateTests(unittest.IsolatedAsyncioTestCase):
         now = datetime(2026, 11, 21, 0, 50, tzinfo=TZ)
         user = SimpleNamespace(id='user', timezone='Asia/Dhaka', latitude=23, longitude=90)
         for marked_day, expected in [(date(2026, 11, 20), True), (date(2026, 11, 21), False)]:
-            db = SimpleNamespace(execute=AsyncMock(return_value=Mock(all=lambda: [(marked_day, 'isha')])) )
+            db = SimpleNamespace(execute=AsyncMock(return_value=Mock(all=lambda: [(marked_day, 'isha', False)])) )
             with patch.object(prayer_service, 'datetime') as clock, patch.object(prayer_times, 'get_prayer_times', side_effect=times):
                 clock.now.return_value = now
                 status = PrayerStatusResponse(**await prayer_service.get_status(user, db))
@@ -49,7 +49,7 @@ class PrayerDateTests(unittest.IsolatedAsyncioTestCase):
         user = SimpleNamespace(id='user', timezone='Asia/Dhaka', latitude=23, longitude=90)
         for day in [date(2026, 11, 21), date(2026, 12, 1), date(2027, 1, 1)]:
             previous = day - timedelta(days=1)
-            rows = [(previous, p) for p in prayer_times.PRAYER_ORDER]
+            rows = [(previous, p, False) for p in prayer_times.PRAYER_ORDER]
             for hour, expected in [(0, True), (5, False)]:
                 now = datetime(day.year, day.month, day.day, hour, 0, tzinfo=TZ)
                 db = SimpleNamespace(execute=AsyncMock(return_value=Mock(all=lambda: rows)))

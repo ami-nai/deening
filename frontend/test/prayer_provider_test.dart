@@ -22,6 +22,7 @@ class FakePrayerRepository implements PrayerRepository {
   final List<DailyCountEntity> days;
   final Set<String> _logged = {};
   int logCalls = 0;
+  bool? lastKaza;
   int unlogCalls = 0;
   int detailCalls = 0;
   PrayerStatusEntity status;
@@ -54,8 +55,10 @@ class FakePrayerRepository implements PrayerRepository {
   Future<Either<Failure, PrayerLogEntity>> logPrayer({
     required String date,
     required String prayer,
+    bool kaza = false,
   }) async {
     logCalls += 1;
+    lastKaza = kaza;
     if (_logged.add('$date/$prayer')) {
       final index = days.indexWhere((day) => day.date == date);
       if (index >= 0) {

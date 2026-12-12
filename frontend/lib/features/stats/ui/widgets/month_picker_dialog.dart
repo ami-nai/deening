@@ -3,14 +3,19 @@ import 'package:intl/intl.dart';
 import 'package:frontend/shared/theme/app_colors.dart';
 
 /// Year + month grid picker. Pops with the chosen month as `yyyy-MM`.
+/// Months after [latestYear]/[latestMonth] can't be chosen.
 class MonthPickerDialog extends StatefulWidget {
   final int initialYear;
   final int initialMonth;
+  final int latestYear;
+  final int latestMonth;
 
   const MonthPickerDialog({
     super.key,
     required this.initialYear,
     required this.initialMonth,
+    required this.latestYear,
+    required this.latestMonth,
   });
 
   @override
@@ -53,7 +58,9 @@ class MonthPickerDialogState extends State<MonthPickerDialog> {
                   ),
                 ),
                 IconButton(
-                  onPressed: () => setState(() => _year += 1),
+                  onPressed: _year >= widget.latestYear
+                      ? null
+                      : () => setState(() => _year += 1),
                   icon: const Icon(Icons.chevron_right, color: AppColors.ink),
                   tooltip: 'Next year',
                 ),
@@ -71,10 +78,14 @@ class MonthPickerDialogState extends State<MonthPickerDialog> {
                 for (var m = 1; m <= 12; m++)
                   _MonthTile(
                     label: DateFormat('MMM').format(DateTime(_year, m)),
-                    selected: _year == widget.initialYear &&
-                        m == widget.initialMonth,
-                    onTap: () => Navigator.pop(
-                        context, '$_year-${m.toString().padLeft(2, '0')}'),
+                    selected:
+                        _year == widget.initialYear && m == widget.initialMonth,
+                    onTap: _year > widget.latestYear ||
+                            (_year == widget.latestYear &&
+                                m > widget.latestMonth)
+                        ? null
+                        : () => Navigator.pop(
+                            context, '$_year-${m.toString().padLeft(2, '0')}'),
                   ),
               ],
             ),
@@ -88,7 +99,7 @@ class MonthPickerDialogState extends State<MonthPickerDialog> {
 class _MonthTile extends StatelessWidget {
   final String label;
   final bool selected;
-  final VoidCallback onTap;
+  final VoidCallback? onTap;
 
   const _MonthTile({
     required this.label,
@@ -105,21 +116,16 @@ class _MonthTile extends StatelessWidget {
         borderRadius: BorderRadius.circular(10),
         child: Ink(
           decoration: BoxDecoration(
-            color: selected ? null : AppColors.track,
-            gradient: selected
-                ? const LinearGradient(
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight,
-                    colors: [AppColors.accentStart, AppColors.accentEnd],
-                  )
-                : null,
+            color: selected ? AppColors.ink : AppColors.track,
             borderRadius: BorderRadius.circular(10),
           ),
           child: Center(
             child: Text(
               label,
               style: TextStyle(
-                color: selected ? Colors.white : AppColors.ink,
+                color: selected
+                    ? Colors.white
+                    : AppColors.ink.withValues(alpha: onTap == null ? 0.3 : 1),
                 fontSize: 13,
                 fontFamily: 'Inter',
                 fontWeight: FontWeight.w600,

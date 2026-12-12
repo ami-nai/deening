@@ -34,7 +34,9 @@ An example status response is:
     "asr": true,
     "maghrib": true,
     "isha": false
-  }
+  },
+  "kaza_prayers": ["fazr"],
+  "backfill_from": "2026-11-22"
 }
 ```
 
@@ -42,7 +44,7 @@ The screens are built into the Flutter app. The backend returns data such as `"i
 
 While the app is active, status refreshes every minute, on returning to the app, and after successful location updates. Automatically opened prayer screens follow refreshed status. Screens the user deliberately opens remain under their control. The automatic-prompt flag prevents the back button from repeatedly sending the user into a prayer screen.
 
-The calendar `date` and `current_prayer_date` are separate. The five `prayers` flags describe the active prayer day, which can be the previous calendar date before Fajr.
+The calendar `date` and `current_prayer_date` are separate. The five `prayers` flags describe the active prayer day, which can be the previous calendar date before Fajr. `kaza_prayers` lists the active day's prayers that were marked as kaza (see below), and `backfill_from` is the earliest prayer day that can still be marked.
 
 ## Marking a prayer
 
@@ -57,7 +59,8 @@ Content-Type: application/json
 ```json
 {
   "date": "2026-11-25",
-  "prayer": "isha"
+  "prayer": "isha",
+  "kaza": false
 }
 ```
 
@@ -70,6 +73,16 @@ The backend:
 
 A database uniqueness rule allows only one record per user, prayer date, and prayer. Repeating the same request does not create duplicate marks or increment the total again.
 
+### On time or kaza, and the backfill window
+
+A prayer can be marked for the active prayer day and the 3 days before it (`BACKFILL_DAYS` in `prayer_service.py`). Older days and prayers whose time hasn't started yet are refused with a 400 and a reason, which the app shows as written.
+
+- The current prayer is always saved as prayed on time; `kaza` is ignored for it.
+- An earlier prayer is saved as the user says: the app asks "On time" or "Kaza" before logging it.
+- Kaza prayers are stored with `is_kaza = true`. They show as marked, faded, but are left out of every count: monthly totals, complete days, streaks and `total_prayed`.
+
+`PrayerStatusEntity.ruleFor` mirrors the backend's rule in the app, so it can ask the question or say a prayer hasn't started without a round trip. The backend still decides.
+
 After success, Flutter invalidates cached prayer status, monthly data, and statistics so they are fetched again, then returns home. If saving fails, the app shows an error. Unmarking uses `/api/v1/prayers/unlog`; it removes the matching entry and decrements the total only when an entry was actually deleted.
 
 ## Database storage
@@ -78,7 +91,7 @@ After success, Flutter invalidates cached prayer status, monthly data, and stati
 |---|---|
 | `users` | Account details, password hash, coordinates, timezone, and recovery information |
 | `auth_sessions` | Login sessions, expiration, and revocation |
-| `prayer_logs` | Each marked prayer, its prayer date, and its actual marking timestamp |
+| `prayer_logs` | Each marked prayer, its prayer date, its actual marking timestamp, and whether it was prayed as kaza (`is_kaza`) |
 | `user_stats` | Running total; streak values returned by the API are recalculated from prayer history |
 
 For example, marking Isha at 12:50 AM on November 26, before Fajr, saves:
@@ -91,7 +104,18 @@ For example, marking Isha at 12:50 AM on November 26, before Fajr, saves:
 
 Before Fajr, all five home cards belong to the previous prayer day. At Fajr, they switch together. Monthly history groups entries by prayer date, not by the time the user tapped.
 
-Monthly totals are calculated from prayer logs. Current and longest streaks are calculated from dates on which all five prayers are marked. Home's monthly total follows the backend's calendar month independently of the month being browsed in Stats.
+Monthly totals are calculated from on-time prayer logs. Current and longest streaks are calculated from dates on which all five prayers were prayed on time. Home's monthly total follows the backend's calendar month independently of the month being browsed in Stats.
+
+`/api/v1/prayers/month/detail` returns every marked prayer per day, plus the kaza ones separately, so Stats can fade them:
+
+```json
+{
+  "days": {"2026-11-25": {"fazr": true, "zuhr": true, "asr": false, "maghrib": true, "isha": true}},
+  "kaza": {"2026-11-25": ["maghrib"]}
+}
+```
+
+The `is_kaza` column comes from the Alembic migration `c7d2e9a4b1f0`; run `alembic upgrade head` before starting a backend with this code.
 
 ## Frontend organization
 
@@ -151,10 +175,11 @@ Failed checks retain saved settings and apply a retry delay. Coordinates and tim
 
 Location preferences and freshness are stored per account on each device; the account's server coordinates are shared across devices.
 
+Prayer times use the user's calculation method and madhab (`users.calc_method`, `users.madhab`, set with `PUT /users/calculation`). A null or unknown value follows the region, picked from the user's timezone (`regional_calculation` in `prayer_times.py`); Muslim World League with Standard Asr is the fallback. The columns come from migration `e4b8a1c3d2f5`; run `alembic upgrade head` before starting a backend with this code.
+
 ## Current limitations
 
 - There is no offline prayer-write queue. Marking a prayer requires reaching the backend.
-- Prayer calculations currently use the Muslim World League method. Selecting regional calculation methods or madhabs is not yet implemented.
 - Unsupported polar calculations return no automatic prayer rather than guessing. A configurable polar estimation rule is not yet implemented.
 - Tracking completion does not classify a prayer as on-time or late. The app's active window extends until the next prayer, including Isha until Fajr.
 - Auth rate limits are kept in memory per backend process, so they assume a single process.

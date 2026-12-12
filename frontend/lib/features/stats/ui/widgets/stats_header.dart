@@ -1,142 +1,139 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:frontend/features/prayers/ui/providers/prayer_provider.dart';
-import 'package:frontend/features/stats/ui/providers/stats_provider.dart';
-import 'package:frontend/shared/theme/app_colors.dart';
+import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 
+import '../../../../shared/theme/app_colors.dart';
+import '../../../../shared/theme/app_fonts.dart';
+import '../../../prayers/ui/providers/prayer_provider.dart';
 import 'month_picker_dialog.dart';
 
-/// Month navigation (previous / picker / next) and the grid/level toggle.
+/// Back, the month shown (tap it to pick another) and previous / next.
+/// Months after [latestMonth] (`yyyy-MM`) have nothing to show and can't be
+/// reached.
 class StatsHeader extends ConsumerWidget {
-  const StatsHeader({super.key});
+  final String latestMonth;
+
+  const StatsHeader({super.key, required this.latestMonth});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final monthKey = ref.watch(selectedMonthProvider);
-    final parts = monthKey.split('-');
-    final shown = DateTime(int.parse(parts[0]), int.parse(parts[1]));
-    final monthName = DateFormat('MMMM yyyy').format(shown);
-    final shortMonthName = DateFormat('MMM yyyy').format(shown);
+    final shown = _parse(monthKey);
+    final atLatest = monthKey.compareTo(latestMonth) >= 0;
 
-    return Padding(
-      padding:
-          const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
-      child: Row(
-        children: [
-          IconButton(
-            onPressed: () => ref
-                .read(selectedMonthProvider.notifier)
-                .state = _shiftMonth(monthKey, -1),
-            icon: const Icon(Icons.chevron_left,
-                color: AppColors.ink),
-            tooltip: 'Previous month',
-            visualDensity: VisualDensity.compact,
-            constraints:
-                const BoxConstraints.tightFor(width: 36, height: 36),
-            padding: EdgeInsets.zero,
+    void show(String key) =>
+        ref.read(selectedMonthProvider.notifier).state = key;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(6, 4, 8, 0),
+          child: Row(
+            children: [
+              IconButton(
+                onPressed: () =>
+                    context.canPop() ? context.pop() : context.go('/home'),
+                icon: const Icon(Icons.arrow_back_rounded),
+                color: AppColors.ink,
+                tooltip: 'Back',
+              ),
+              const Spacer(),
+              IconButton(
+                onPressed: () => show(shiftMonth(monthKey, -1)),
+                icon: const Icon(Icons.chevron_left_rounded),
+                color: AppColors.ink,
+                tooltip: 'Previous month',
+              ),
+              IconButton(
+                onPressed:
+                    atLatest ? null : () => show(shiftMonth(monthKey, 1)),
+                icon: const Icon(Icons.chevron_right_rounded),
+                color: AppColors.ink,
+                disabledColor: AppColors.ink.withValues(alpha: 0.2),
+                tooltip: 'Next month',
+              ),
+            ],
           ),
-          Expanded(
-            child: Center(
-              child: LayoutBuilder(
-                builder: (context, constraints) {
-                  final compact = constraints.maxWidth < 200;
-                  return InkWell(
-                    onTap: () => _pickMonth(context, ref, monthKey),
-                    borderRadius: BorderRadius.circular(8),
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 4, vertical: 4),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Flexible(
-                            child: Text(
-                              compact ? shortMonthName : monthName,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                color: AppColors.ink,
-                                fontSize: 20,
-                                fontFamily: 'Inter',
-                                fontWeight: FontWeight.w400,
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: 4),
-                          const Icon(
-                              Icons.keyboard_arrow_down_rounded,
-                              color: AppColors.inkMuted,
-                              size: 20),
-                        ],
+        ),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12),
+          child: InkWell(
+            onTap: () => _pickMonth(context, ref, monthKey),
+            borderRadius: BorderRadius.circular(10),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+              // Long month names and large text sizes shrink rather than clip.
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: Alignment.centerLeft,
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.baseline,
+                  textBaseline: TextBaseline.alphabetic,
+                  children: [
+                    Text(
+                      DateFormat('MMMM').format(shown),
+                      style: const TextStyle(
+                        fontFamily: AppFonts.display,
+                        fontSize: 34,
+                        fontWeight: FontWeight.w500,
+                        color: AppColors.ink,
+                        height: 1.2,
                       ),
                     ),
-                  );
-                },
+                    const SizedBox(width: 8),
+                    Text(
+                      '${shown.year}',
+                      style: const TextStyle(
+                        fontFamily: AppFonts.text,
+                        fontSize: 16,
+                        color: AppColors.inkMuted,
+                      ),
+                    ),
+                    const Icon(
+                      Icons.arrow_drop_down_rounded,
+                      color: AppColors.inkMuted,
+                      semanticLabel: 'Choose month',
+                    ),
+                  ],
+                ),
               ),
             ),
           ),
-          IconButton(
-            onPressed: () => ref
-                .read(selectedMonthProvider.notifier)
-                .state = _shiftMonth(monthKey, 1),
-            icon: const Icon(Icons.chevron_right,
-                color: AppColors.ink),
-            tooltip: 'Next month',
-            visualDensity: VisualDensity.compact,
-            constraints:
-                const BoxConstraints.tightFor(width: 36, height: 36),
-            padding: EdgeInsets.zero,
-          ),
-          IconButton(
-            onPressed: () => ref
-                .read(statsLevelGridProvider.notifier)
-                .state = !ref.read(statsLevelGridProvider),
-            icon: Icon(
-              ref.watch(statsLevelGridProvider)
-                  ? Icons.grid_on_rounded
-                  : Icons.bar_chart_rounded,
-              color: AppColors.ink,
-            ),
-            tooltip: ref.watch(statsLevelGridProvider)
-                ? 'Show prayer grid'
-                : 'Show fill graph',
-            visualDensity: VisualDensity.compact,
-            constraints:
-                const BoxConstraints.tightFor(width: 36, height: 36),
-            padding: EdgeInsets.zero,
-          ),
-        ],
-      ),
+        ),
+      ],
     );
-  }
-
-  String _shiftMonth(String key, int delta) {
-    final parts = key.split('-');
-    var year = int.parse(parts[0]);
-    var month = int.parse(parts[1]) + delta;
-    if (month < 1) {
-      month = 12;
-      year -= 1;
-    } else if (month > 12) {
-      month = 1;
-      year += 1;
-    }
-    return '$year-${month.toString().padLeft(2, '0')}';
   }
 
   Future<void> _pickMonth(
       BuildContext context, WidgetRef ref, String currentKey) async {
-    final parts = currentKey.split('-');
+    final current = _parse(currentKey);
+    final latest = _parse(latestMonth);
     final picked = await showDialog<String>(
       context: context,
       builder: (context) => MonthPickerDialog(
-        initialYear: int.parse(parts[0]),
-        initialMonth: int.parse(parts[1]),
+        initialYear: current.year,
+        initialMonth: current.month,
+        latestYear: latest.year,
+        latestMonth: latest.month,
       ),
     );
     if (picked != null) {
       ref.read(selectedMonthProvider.notifier).state = picked;
     }
   }
+}
+
+DateTime _parse(String key) {
+  final parts = key.split('-');
+  return DateTime(int.parse(parts[0]), int.parse(parts[1]));
+}
+
+/// The `yyyy-MM` key [delta] months from [key].
+String shiftMonth(String key, int delta) {
+  final shifted = _parse(key);
+  final target = DateTime(shifted.year, shifted.month + delta);
+  return '${target.year}-${target.month.toString().padLeft(2, '0')}';
 }

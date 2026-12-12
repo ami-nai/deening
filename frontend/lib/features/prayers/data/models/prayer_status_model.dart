@@ -17,12 +17,20 @@ class PrayerStatusModel {
   @JsonKey(name: 'current_prayer_marked')
   final bool? currentPrayerMarked;
 
+  @JsonKey(name: 'kaza_prayers', defaultValue: <String>[])
+  final List<String> kazaPrayers;
+
+  @JsonKey(name: 'backfill_from')
+  final String? backfillFrom;
+
   PrayerStatusModel({
     required this.date,
     required this.prayers,
     this.currentPrayer,
     this.currentPrayerDate,
     this.currentPrayerMarked,
+    this.kazaPrayers = const [],
+    this.backfillFrom,
   });
 
   factory PrayerStatusModel.fromJson(Map<String, dynamic> json) =>
@@ -37,6 +45,8 @@ class PrayerStatusModel {
       currentPrayer: currentPrayer,
       currentPrayerDate: currentPrayerDate,
       currentPrayerMarked: currentPrayerMarked,
+      kazaPrayers: kazaPrayers,
+      backfillFrom: backfillFrom,
     );
   }
 }

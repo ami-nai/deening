@@ -18,6 +18,7 @@ import 'package:frontend/features/prayers/domain/entities/prayer_status_entity.d
 import 'package:frontend/features/prayers/ui/providers/prayer_provider.dart';
 import 'package:frontend/features/prayers/ui/screens/home_screen.dart';
 import 'package:frontend/features/prayers/ui/widgets/mark_prayer.dart';
+import 'package:frontend/shared/theme/prayer_screen_theme.dart';
 import 'auth_flow_test.dart' show FakeAuthRepository, auth;
 import 'prayer_provider_test.dart' show FakePrayerRepository;
 import 'logout_test.dart' show MemorySecureStorage;
@@ -56,9 +57,9 @@ class ClockPrayerRepository extends FakePrayerRepository {
 
   @override
   Future<Either<Failure, PrayerLogEntity>> logPrayer(
-      {required String date, required String prayer}) async {
+      {required String date, required String prayer, bool kaza = false}) async {
     loggedDate = date;
-    return super.logPrayer(date: date, prayer: prayer);
+    return super.logPrayer(date: date, prayer: prayer, kaza: kaza);
   }
 }
 
@@ -153,7 +154,7 @@ void main() {
     testWidgets(
         'mark refreshes date and handles a root route (offline=$offline)',
         (tester) async {
-      final repo = ClockPrayerRepository();
+      final repo = ClockPrayerRepository()..currentPrayer = 'fazr';
       final router = GoRouter(initialLocation: '/fazr', routes: [
         GoRoute(path: '/fazr', builder: (_, __) => const MarkScreen()),
         GoRoute(
@@ -204,10 +205,129 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('Mark'));
       await tester.pumpAndSettle();
+      if (prayer != 'isha') {
+        // An earlier prayer than the current one: on time, or kaza?
+        final label = PrayerScreenTheme.byPrayer[prayer]!.label;
+        expect(find.text('Did you pray $label on time?'), findsOneWidget);
+        await tester.tap(find.text('On time'));
+        await tester.pumpAndSettle();
+      }
       expect(repo.loggedDate, '2026-11-30');
+      expect(repo.lastKaza, false);
       expect(find.text('Home'), findsOneWidget);
     });
   }
+
+  testWidgets('an earlier prayer can be marked as kaza', (tester) async {
+    final repo = ClockPrayerRepository()
+      ..currentPrayer = 'asr'
+      ..currentPrayerDate = '2026-11-30';
+    final router = GoRouter(initialLocation: '/zuhr', routes: [
+      GoRoute(
+          path: '/zuhr', builder: (_, __) => const MarkScreen(prayer: 'zuhr')),
+      GoRoute(
+          path: '/home',
+          builder: (_, __) => const Scaffold(body: Text('Home'))),
+    ]);
+    addTearDown(router.dispose);
+    await tester.pumpWidget(ProviderScope(
+      overrides: [prayerRepositoryProvider.overrideWithValue(repo)],
+      child: MaterialApp.router(routerConfig: router),
+    ));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Mark'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Kaza'));
+    await tester.pumpAndSettle();
+    expect(repo.lastKaza, true);
+    expect(find.text('Zuhr marked as kaza'), findsOneWidget);
+  });
+
+  testWidgets('dismissing the kaza question marks nothing', (tester) async {
+    final repo = ClockPrayerRepository()
+      ..currentPrayer = 'asr'
+      ..currentPrayerDate = '2026-11-30';
+    await tester.pumpWidget(ProviderScope(
+      overrides: [prayerRepositoryProvider.overrideWithValue(repo)],
+      child: const MaterialApp(home: MarkScreen(prayer: 'zuhr')),
+    ));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Mark'));
+    await tester.pumpAndSettle();
+    await tester.tapAt(const Offset(20, 20));
+    await tester.pumpAndSettle();
+    expect(repo.logCalls, 0);
+  });
+
+  testWidgets('a prayer whose time has not come cannot be marked',
+      (tester) async {
+    final repo = ClockPrayerRepository()
+      ..currentPrayer = 'zuhr'
+      ..currentPrayerDate = '2026-11-30';
+    tester.view.physicalSize = const Size(1080, 2400);
+    tester.view.devicePixelRatio = 2.75;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(ProviderScope(
+      overrides: [prayerRepositoryProvider.overrideWithValue(repo)],
+      child: const MaterialApp(home: PrayerScreen(prayer: 'maghrib')),
+    ));
+    await tester.pumpAndSettle();
+    expect(find.text("Its time hasn't started yet"), findsOneWidget);
+
+    await tester.pumpWidget(ProviderScope(
+      overrides: [prayerRepositoryProvider.overrideWithValue(repo)],
+      child: const MaterialApp(home: MarkScreen(prayer: 'maghrib')),
+    ));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Mark'));
+    await tester.pumpAndSettle();
+    expect(find.text("Maghrib's time hasn't started yet."), findsOneWidget);
+    expect(repo.logCalls, 0);
+  });
+
+  testWidgets('marking offers Undo on home, and Undo removes the mark',
+      (tester) async {
+    final repo = ClockPrayerRepository()..currentPrayer = 'fazr';
+    final router = GoRouter(initialLocation: '/fazr', routes: [
+      GoRoute(path: '/fazr', builder: (_, __) => const MarkScreen()),
+      GoRoute(
+          path: '/home',
+          builder: (_, __) => const Scaffold(body: Text('Home'))),
+    ]);
+    addTearDown(router.dispose);
+    await tester.pumpWidget(ProviderScope(
+        overrides: [prayerRepositoryProvider.overrideWithValue(repo)],
+        child: MaterialApp.router(routerConfig: router)));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Mark'));
+    await tester.pumpAndSettle();
+    expect(find.text('Home'), findsOneWidget);
+    expect(find.text('Fazr marked as prayed'), findsOneWidget);
+    await tester.tap(find.text('Undo'));
+    await tester.pumpAndSettle();
+    expect(repo.unlogCalls, 1);
+  });
+
+  testWidgets('a marked prayer shows its state and can be unmarked',
+      (tester) async {
+    final repo = ClockPrayerRepository()
+      ..currentPrayer = 'asr'
+      ..currentPrayerDate = '2026-11-30'
+      ..currentPrayerMarked = true;
+    tester.view.physicalSize = const Size(1080, 2400);
+    tester.view.devicePixelRatio = 2.75;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(ProviderScope(
+      overrides: [prayerRepositoryProvider.overrideWithValue(repo)],
+      child: const MaterialApp(home: PrayerScreen(prayer: 'asr')),
+    ));
+    await tester.pumpAndSettle();
+    expect(find.text('Marked as prayed'), findsOneWidget);
+    expect(find.text('Swipe right to mark as prayed'), findsNothing);
+    await tester.tap(find.text('Mark as not prayed'));
+    await tester.pumpAndSettle();
+    expect(repo.unlogCalls, 1);
+  });
 
   test('active prayer status does not overwrite calendar history', () {
     const status = PrayerStatusEntity(

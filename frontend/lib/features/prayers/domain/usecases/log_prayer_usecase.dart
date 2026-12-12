@@ -11,7 +11,8 @@ class LogPrayerUseCase {
   Future<Either<Failure, PrayerLogEntity>> call({
     required String date,
     required String prayer,
+    bool kaza = false,
   }) async {
-    return await repository.logPrayer(date: date, prayer: prayer);
+    return await repository.logPrayer(date: date, prayer: prayer, kaza: kaza);
   }
 }

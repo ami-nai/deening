@@ -30,7 +30,7 @@ class ErrorInterceptor extends Interceptor {
           code: 'NO_CONNECTION',
         );
       case DioExceptionType.badResponse:
-        return _mapStatusCodeException(error.response?.statusCode);
+        return _mapStatusCodeException(error.response);
       case DioExceptionType.cancel:
         return AppException(
           message: 'Request cancelled',
@@ -44,11 +44,16 @@ class ErrorInterceptor extends Interceptor {
     }
   }
 
-  AppException _mapStatusCodeException(int? statusCode) {
+  AppException _mapStatusCodeException(Response<dynamic>? response) {
+    final statusCode = response?.statusCode;
     switch (statusCode) {
       case 400:
+        // The backend explains a refused request in `detail`, written for
+        // people (e.g. "Only the last 3 days can be marked.").
+        final data = response?.data;
+        final detail = data is Map ? data['detail'] : null;
         return ValidationException(
-          message: 'Invalid request',
+          message: detail is String ? detail : 'Invalid request',
           code: '400',
         );
       case 401:

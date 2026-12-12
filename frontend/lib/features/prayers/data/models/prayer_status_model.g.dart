@@ -13,6 +13,11 @@ PrayerStatusModel _$PrayerStatusModelFromJson(Map<String, dynamic> json) =>
       currentPrayer: json['current_prayer'] as String?,
       currentPrayerDate: json['current_prayer_date'] as String?,
       currentPrayerMarked: json['current_prayer_marked'] as bool?,
+      kazaPrayers: (json['kaza_prayers'] as List<dynamic>?)
+              ?.map((e) => e as String)
+              .toList() ??
+          [],
+      backfillFrom: json['backfill_from'] as String?,
     );
 
 Map<String, dynamic> _$PrayerStatusModelToJson(PrayerStatusModel instance) =>
@@ -22,4 +27,6 @@ Map<String, dynamic> _$PrayerStatusModelToJson(PrayerStatusModel instance) =>
       'current_prayer': instance.currentPrayer,
       'current_prayer_date': instance.currentPrayerDate,
       'current_prayer_marked': instance.currentPrayerMarked,
+      'kaza_prayers': instance.kazaPrayers,
+      'backfill_from': instance.backfillFrom,
     };

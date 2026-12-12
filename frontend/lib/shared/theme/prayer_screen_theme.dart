@@ -34,7 +34,7 @@ class PrayerScreenTheme {
     beginColor: Color(0xFFEDA229),
     beginAlpha: 1.0,
     middleColor: Color(0xFFFF9D3C),
-    endColor: Color(0xFF7EA100),
+    endColor: Color(0xFF78873E),
     textColor: Color(0xFFFFFFFF),
     assetPath: 'assets/images/asr_sun.svg',
     iconWidthRatio: 0.25,

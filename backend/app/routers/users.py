@@ -1,3 +1,6 @@
+from datetime import datetime, timezone
+from zoneinfo import ZoneInfo
+
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import ValidationError
@@ -7,7 +10,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.dependencies import get_current_user, get_db
 from app.models.user import User
-from app.schemas.user import LocationUpdateRequest, LocationResponse
+from app.schemas.user import CalculationRequest, LocationUpdateRequest, LocationResponse
+from app.services.prayer_times import (calculation_for, get_prayer_times, regional_calculation,
+                                       METHODS, MADHABS)
 
 router = APIRouter(prefix="/users", tags=["users"])
 
@@ -27,9 +32,42 @@ async def update_location(
 
 @router.get("/location", response_model=LocationResponse)
 async def get_location(current_user: User = Depends(get_current_user)):
+    calculation = calculation_for(current_user)
+    region = regional_calculation(current_user.timezone)
     return LocationResponse(latitude=current_user.latitude,
                             longitude=current_user.longitude,
-                            timezone=current_user.timezone)
+                            timezone=current_user.timezone,
+                            prayer_times=_todays_prayer_times(current_user),
+                            method=calculation.method,
+                            madhab=calculation.madhab,
+                            method_is_auto=getattr(current_user, "calc_method", None) not in METHODS,
+                            madhab_is_auto=getattr(current_user, "madhab", None) not in MADHABS,
+                            region_method=region.method,
+                            region_madhab=region.madhab)
+
+
+@router.put("/calculation", status_code=204)
+async def update_calculation(
+    body: CalculationRequest,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    current_user.calc_method = body.method
+    current_user.madhab = body.madhab
+    await db.commit()
+
+
+def _todays_prayer_times(user: User, now: datetime | None = None) -> dict[str, str] | None:
+    if user.latitude is None or user.longitude is None:
+        return None
+    try:
+        tz = user.timezone
+        today = (now or datetime.now(timezone.utc)).astimezone(ZoneInfo(tz)).date()
+        times = get_prayer_times(user.latitude, user.longitude, today, tz, calculation_for(user))
+        return {prayer: start.strftime("%H:%M") for prayer, start in times.items()}
+    except Exception:
+        # Polar day or night, or a bad timezone: show no times rather than fail.
+        return None
 
 
 @router.get("/locations/search")

@@ -8,6 +8,7 @@ abstract class PrayerRepository {
   Future<Either<Failure, PrayerLogEntity>> logPrayer({
     required String date,
     required String prayer,
+    bool kaza = false,
   });
 
   Future<Either<Failure, void>> unlogPrayer({

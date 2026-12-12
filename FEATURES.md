@@ -81,54 +81,61 @@ Counted in memory per backend process (`backend/app/core/rate_limit.py`). Over t
 - Monthly counts, per-day month detail and daily status with the current prayer.
 - One parameterized `PrayerScreen` serves `/fazr`, `/zuhr`, `/asr`, `/maghrib` and `/isha`; per-prayer colours, icon and Isha's stars live in `PrayerScreenTheme`.
 - Swipe-to-mark fetches fresh status first so the correct prayer date is used (Isha after midnight belongs to the previous day).
-- Home dashboard: monthly progress gauge, current streak, five prayer cards for the active prayer day, menu with Location and logout.
+- Home: a sky that follows the current prayer; the time, date and current prayer's name with its marked state; the day drawn as the sun's path with the five prayers on it (tap to open one); a per-day strip of the month with the monthly total and streak (tap for Stats); menu with Location and logout.
+- After marking: haptic feedback and a check on the prayer screen, then home with an Undo snackbar. A marked prayer's screen shows its state and offers "Mark as not prayed".
+- Kaza: marking a prayer earlier than the current one asks "On time" or "Kaza". Kaza prayers show as faded marks (home's sun path, the prayer screen, Stats) and are never counted. The current prayer is always on time.
+- Backfill: the active prayer day and the 3 days before it can be marked, from the prayer screens or from a day in Stats. Prayers whose time hasn't started can't be marked; the backend's reason is shown when it refuses.
 - Logging and unlogging invalidate status, monthly data and stats.
 
 ### Pending
 
 - Better empty states for months with no logs.
-- Optional: edit or backfill prayers from the month grid. The `/prayers` grid screen can still only log/unlog today's Fazr.
+- The `/prayers` grid screen can still only log/unlog today's Fazr (Stats now covers backfill).
 
 ### Key files
 
 - `backend/app/routers/prayers.py`, `backend/app/services/prayer_service.py`, `backend/app/models/prayer_log.py`
 - `frontend/lib/features/prayers/ui/screens/prayer_screen.dart`, `home_screen.dart`
-- `frontend/lib/features/prayers/ui/widgets/` (`home_header.dart`, `month_gauge.dart`, `home_prayer_cards.dart`, `mark_prayer.dart`, `swipe_to_mark.dart`)
+- `backend/alembic/versions/c7d2e9a4b1f0_add_is_kaza_to_prayer_logs.py`
+- `frontend/lib/features/prayers/ui/widgets/` (`home_header.dart`, `home_today.dart`, `day_arc.dart`, `month_summary.dart`, `sky_background.dart`, `mark_prayer.dart`, `kaza_choice_sheet.dart`, `swipe_to_mark.dart`)
 - `frontend/lib/features/prayers/ui/providers/prayer_provider.dart`
 
 ## Prayer Times and Location
 
 ### Done
 
-- Prayer times from `adhanpy` (Muslim World League), aligned to the local date, including date-line regions, DST and polar cases.
+- Prayer times from `adhanpy`, aligned to the local date, including date-line regions, DST and polar cases.
+- Calculation method and Asr (Standard or Hanafi) are selectable on the Location page. Until the user chooses, each follows the region by timezone: Bangladesh, Pakistan, India and Afghanistan use Karachi with Hanafi Asr; Saudi Arabia Umm al-Qura; Egypt Egyptian; UAE Dubai; Qatar, Kuwait, Singapore/Malaysia/Indonesia, France and the US/Canada their own methods; Turkey Muslim World League with Hanafi Asr; elsewhere Muslim World League with Standard Asr.
+- `PUT /api/v1/users/calculation` saves `{method, madhab}`; null follows the region. Stored in `users.calc_method` and `users.madhab` (migration `e4b8a1c3d2f5`).
 - Automatic GPS checks on launch, sign-in and resume when the last check is 6+ hours old or the timezone changed; updates on 5 km movement or timezone change.
-- Home menu → Location: explicit refresh and city search (Open-Meteo/GeoNames); manual city pauses automatic updates.
+- Home menu → Location: the place in use with today's five prayer times there (to check against the local mosque), and one choice between Automatic (phone's location, with Refresh) and A city I choose (search via Open-Meteo/GeoNames). A chosen city pauses automatic updates.
+- `GET /api/v1/users/location` includes today's local prayer times (`prayer_times`, "HH:MM"; none without a location or in polar day/night), the method and madhab in use, whether each follows the region (`method_is_auto`, `madhab_is_auto`), and the region's own defaults (`region_method`, `region_madhab`).
 - Failed checks keep saved settings and retry after 15 minutes.
 - The app opens the current prayer's screen once per session if it is unmarked.
 
 ### Pending
 
-- Selectable calculation method and madhab.
 - Configurable polar estimation rule.
 - Optional: prayer-time display on the home screen.
 
 ### Key files
 
 - `backend/app/services/prayer_times.py`, `backend/app/routers/users.py`
-- `frontend/lib/core/location/`
+- `backend/alembic/versions/e4b8a1c3d2f5_add_calculation_method_and_madhab.py`
+- `frontend/lib/core/location/` (`location_screen.dart`, `calculation_methods.dart`, `location_sync.dart`)
 
 ## Statistics and Streaks
 
 ### Done
 
-- `/api/v1/stats` returns total prayed, current streak and longest streak (streaks recomputed from fully completed days).
-- Stats screen: month navigation, month/year picker, progress bar, and a per-day grid with a prayer-dot view and a level view.
+- `/api/v1/stats` returns total prayed on time, current streak and longest streak (streaks recomputed from days with all five prayed on time).
+- Stats screen: the month's on-time count (and kaza, separately), current and longest streak, and the month as a contribution graph in a card resting on the bottom edge: a row per day, the five prayers side by side in their own colours, solid for on time, faded for kaza.
+- Tap a day in Stats to see its five prayers; within the backfill window, mark or unmark them there.
+- Month navigation and picker stop at the current month; a month that fails to load offers "Try again".
 - Home shows the current streak.
 
 ### Pending
 
-- Show the longest streak (fetched but not displayed anywhere).
-- Error and retry states on Stats (errors are shown as plain text).
 - Tier calculation and display. `TierBadge`, tier names and thresholds exist but are unused.
 - Leaderboard endpoint and UI (`user_stats.total_prayed` is already indexed for it).
 
@@ -136,7 +143,9 @@ Counted in memory per backend process (`backend/app/core/rate_limit.py`). Over t
 
 - `backend/app/routers/stats.py`, `backend/app/models/user_stats.py`
 - `frontend/lib/features/stats/ui/screens/stats_screen.dart`
-- `frontend/lib/features/stats/ui/widgets/` (`stats_header.dart`, `month_picker_dialog.dart`, `month_calendar_grid.dart`)
+- `frontend/lib/features/stats/ui/month_marks.dart` (what each cell shows, and the counts)
+- `frontend/lib/features/stats/ui/widgets/` (`stats_header.dart`, `month_picker_dialog.dart`, `month_graph.dart`, `day_sheet.dart`)
+- `frontend/lib/shared/theme/prayer_colors.dart`
 - `frontend/lib/shared/widgets/tier_badge.dart`, `frontend/lib/core/constants/app_constants.dart`
 
 ## Profile and Settings — `TODO`
@@ -169,7 +178,7 @@ Counted in memory per backend process (`backend/app/core/rate_limit.py`). Over t
 
 - CI for formatting, analysis, tests and migrations.
 - A hosted deployment (account, hostname, database) and device verification against it.
-- More frontend coverage (interceptor refresh, Stats).
+- More frontend coverage (interceptor refresh).
 
 ## Verification Commands
 
@@ -244,5 +253,5 @@ curl http://127.0.0.1:8000/health
 
 - Automatic entry fetches fresh prayer status. Automatically opened prayer screens follow refreshed status after resume, periodic refresh, and location updates; manually chosen screens remain untouched.
 - Solar schedules align to the requested local date near the international date line. Active prayers are selected by absolute timestamps across adjacent days, preserving DST and after-midnight prayer dates.
-- Unsupported polar calculations return no automatic prayer instead of guessing or breaking history. The calculation method remains Muslim World League; local authority/madhab settings and polar estimation rules are not yet configurable.
+- Unsupported polar calculations return no automatic prayer instead of guessing or breaking history. Polar estimation rules are not yet configurable. (Calculation method and madhab became selectable later; see Prayer Times and Location.)
 - Regression coverage includes Dhaka, New York, London, Sydney, Kathmandu, Kiritimati and Apia, exact prayer starts, Fajr rollover and DST dates.
