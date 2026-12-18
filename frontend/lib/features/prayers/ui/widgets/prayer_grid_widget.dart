@@ -1,1 +1,0 @@
-// Prayer grid widget

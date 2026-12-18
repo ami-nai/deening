@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 class PrayerScreenTheme {
   // Fazr Prayer Screen
   static const PrayerGradient fazr = PrayerGradient(
+    label: 'Fazr',
     beginColor: Color(0xFFFFFFFF),
     beginAlpha: 0.70,
     middleColor: Color(0xFFF6DAAE),
@@ -11,10 +12,12 @@ class PrayerScreenTheme {
     assetPath: 'assets/images/fazr_sun.svg',
     iconWidthRatio: 0.25,
     iconHeightRatio: 0.125,
+    letterSpacing: PrayerScreenTheme.letterSpacing,
   );
 
   // Zuhr Prayer Screen
   static const PrayerGradient zuhr = PrayerGradient(
+    label: 'Zuhr',
     beginColor: Color(0xFFFFFFFF),
     beginAlpha: 0.70,
     middleColor: Color(0xFFEDCC29),
@@ -27,10 +30,11 @@ class PrayerScreenTheme {
 
   // Asr Prayer Screen
   static const PrayerGradient asr = PrayerGradient(
+    label: 'Asr',
     beginColor: Color(0xFFEDA229),
     beginAlpha: 1.0,
     middleColor: Color(0xFFFF9D3C),
-    endColor: Color(0xFF7EA100),
+    endColor: Color(0xFF78873E),
     textColor: Color(0xFFFFFFFF),
     assetPath: 'assets/images/asr_sun.svg',
     iconWidthRatio: 0.25,
@@ -39,6 +43,7 @@ class PrayerScreenTheme {
 
   // Maghrib Prayer Screen
   static const PrayerGradient maghrib = PrayerGradient(
+    label: 'Maghrib',
     beginColor: Color(0xB2F09FB6),
     beginAlpha: 1.0,
     middleColor: Color(0xFFFF7B25),
@@ -51,6 +56,7 @@ class PrayerScreenTheme {
 
   // Isha Prayer Screen
   static const PrayerGradient isha = PrayerGradient(
+    label: 'Isha',
     beginColor: Color(0xFF200F40),
     beginAlpha: 1.0,
     middleColor: Color(0xFF0F0520),
@@ -60,7 +66,19 @@ class PrayerScreenTheme {
     iconWidthRatio: 0.20,
     iconHeightRatio: 0.20,
     hasStars: true,
+    // Isha uses a plain two-colour night gradient.
+    gradientBegin: Alignment(0.50, -0.00),
+    gradientEnd: Alignment(0.50, 1.00),
+    useMiddleColor: false,
   );
+
+  static const Map<String, PrayerGradient> byPrayer = {
+    'fazr': fazr,
+    'zuhr': zuhr,
+    'asr': asr,
+    'maghrib': maghrib,
+    'isha': isha,
+  };
 
   // Common styling
   static const double textSizeRatio = 0.08;
@@ -80,6 +98,7 @@ class PrayerScreenTheme {
 }
 
 class PrayerGradient {
+  final String label;
   final Color beginColor;
   final double beginAlpha;
   final Color middleColor;
@@ -89,8 +108,13 @@ class PrayerGradient {
   final double iconWidthRatio;
   final double iconHeightRatio;
   final bool hasStars;
+  final Alignment gradientBegin;
+  final Alignment gradientEnd;
+  final bool useMiddleColor;
+  final double? letterSpacing;
 
   const PrayerGradient({
+    required this.label,
     required this.beginColor,
     required this.beginAlpha,
     required this.middleColor,
@@ -100,11 +124,13 @@ class PrayerGradient {
     required this.iconWidthRatio,
     required this.iconHeightRatio,
     this.hasStars = false,
+    this.gradientBegin = PrayerScreenTheme.gradientBegin,
+    this.gradientEnd = PrayerScreenTheme.gradientEnd,
+    this.useMiddleColor = true,
+    this.letterSpacing,
   });
 
-  List<Color> get colors => [
-    beginColor.withValues(alpha: beginAlpha),
-    middleColor,
-    endColor,
-  ];
+  List<Color> get colors => useMiddleColor
+      ? [beginColor.withValues(alpha: beginAlpha), middleColor, endColor]
+      : [beginColor, endColor];
 }

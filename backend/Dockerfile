@@ -9,4 +9,6 @@ COPY alembic ./alembic
 COPY alembic.ini .
 USER appuser
 EXPOSE 8000
-CMD ["sh", "-c", "exec uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8000}"]
+# With RUN_MIGRATIONS=true (single-instance hosts such as Render's free plan),
+# the database is upgraded before the server starts; a failed upgrade stops it.
+CMD ["sh", "-c", "if [ \"$RUN_MIGRATIONS\" = true ]; then alembic upgrade head || exit 1; fi; exec uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8000}"]

@@ -12,6 +12,8 @@ PrayerLogModel _$PrayerLogModelFromJson(Map<String, dynamic> json) =>
       date: json['date'] as String,
       prayer: json['prayer'] as String,
       prayedAt: DateTime.parse(json['prayed_at'] as String),
+      kaza: json['kaza'] as bool? ?? false,
+      created: json['created'] as bool? ?? true,
     );
 
 Map<String, dynamic> _$PrayerLogModelToJson(PrayerLogModel instance) =>
@@ -20,6 +22,8 @@ Map<String, dynamic> _$PrayerLogModelToJson(PrayerLogModel instance) =>
       'date': instance.date,
       'prayer': instance.prayer,
       'prayed_at': instance.prayedAt.toIso8601String(),
+      'kaza': instance.kaza,
+      'created': instance.created,
     };
 
 DailyCountModel _$DailyCountModelFromJson(Map<String, dynamic> json) =>

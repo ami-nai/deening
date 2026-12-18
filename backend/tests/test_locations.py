@@ -5,7 +5,8 @@ import httpx
 from fastapi import HTTPException
 from pydantic import ValidationError
 from app.schemas.user import LocationUpdateRequest
-from app.routers.users import search_locations, get_location
+from datetime import datetime, timezone
+from app.routers.users import search_locations, get_location, _todays_prayer_times
 
 class LocationTests(unittest.IsolatedAsyncioTestCase):
     def test_rejects_invalid_coordinates_and_timezones(self):
@@ -18,6 +19,19 @@ class LocationTests(unittest.IsolatedAsyncioTestCase):
     async def test_returns_saved_location(self):
         result = await get_location(SimpleNamespace(latitude=23, longitude=90, timezone='Asia/Dhaka'))
         self.assertEqual(result.timezone, 'Asia/Dhaka')
+        self.assertEqual(list(result.prayer_times), ['fazr', 'zuhr', 'asr', 'maghrib', 'isha'])
+
+    def test_prayer_times_are_local_wall_times_for_the_local_date(self):
+        # 20:30 UTC on 11 Dec is already 12 Dec in Dhaka (UTC+6).
+        user = SimpleNamespace(latitude=23.81, longitude=90.41, timezone='Asia/Dhaka')
+        times = _todays_prayer_times(user, datetime(2026, 12, 11, 20, 30, tzinfo=timezone.utc))
+        self.assertRegex(times['fazr'], r'^0[45]:\d\d$')
+        self.assertRegex(times['maghrib'], r'^17:\d\d$')
+        self.assertLess(times['fazr'], times['zuhr'])
+
+    def test_no_times_without_a_location(self):
+        user = SimpleNamespace(latitude=None, longitude=None, timezone='UTC')
+        self.assertIsNone(_todays_prayer_times(user))
 
     async def test_city_search_filters_invalid_results_and_includes_timezone(self):
         response = httpx.Response(200, request=httpx.Request('GET', 'https://example.test'), json={'results': [

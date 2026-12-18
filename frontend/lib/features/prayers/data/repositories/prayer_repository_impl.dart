@@ -16,11 +16,13 @@ class PrayerRepositoryImpl implements PrayerRepository {
   Future<Either<Failure, PrayerLogEntity>> logPrayer({
     required String date,
     required String prayer,
+    bool kaza = false,
   }) async {
     try {
       final model = await remoteDataSource.logPrayer(
         date: date,
         prayer: prayer,
+        kaza: kaza,
       );
       return Right<Failure, PrayerLogEntity>(model.toEntity());
     } on UnauthorizedException catch (e) {

@@ -1,6 +1,7 @@
 import resend
 from app.core.config import settings
-resend.api_key = settings.RESEND_API_KEY
+if settings.RESEND_API_KEY:
+    resend.api_key = settings.RESEND_API_KEY
 
 async def send_recovery_email(to_email: str, code: str) -> None:
     

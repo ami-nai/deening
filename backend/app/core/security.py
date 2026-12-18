@@ -2,7 +2,7 @@ from datetime import datetime, timedelta, timezone
 from jose import JWTError, jwt
 from passlib.context import CryptContext
 from app.core.config import settings
-import random, string
+import hmac, secrets, string
 
 pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto", bcrypt__rounds=12)
 
@@ -14,7 +14,11 @@ def verify_password(plain: str, hashed: str) -> bool:
 
 def generate_recovery_code() -> str:
     """6-digit OTP for email recovery."""
-    return "".join(random.choices(string.digits, k=6))
+    return "".join(secrets.choice(string.digits) for _ in range(6))
+
+def codes_match(expected: str, given: str) -> bool:
+    """Constant-time comparison so response timing does not leak the code."""
+    return hmac.compare_digest(expected.encode(), given.encode())
 
 def create_access_token(subject: str, session_id: str) -> str:
     expire = datetime.now(timezone.utc) + timedelta(

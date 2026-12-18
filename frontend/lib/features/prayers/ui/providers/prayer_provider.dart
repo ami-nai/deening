@@ -76,16 +76,44 @@ final prayerStatusProvider = FutureProvider<PrayerStatusEntity>((ref) async {
   );
 });
 
+/// The backend's current month on home: its key (`yyyy-MM`), today's date,
+/// and prayers counted per day of the month.
+class HomeMonth {
+  final String month;
+  final String today;
+  final Map<int, int> countsByDay;
+
+  const HomeMonth({
+    required this.month,
+    required this.today,
+    required this.countsByDay,
+  });
+
+  int get total => countsByDay.values.fold(0, (sum, count) => sum + count);
+}
+
 /// Home always shows the backend's current month, independently of the
 /// month being browsed in Stats. Counts are monthly, not lifetime totals.
-final homeMonthCountProvider = FutureProvider<int>((ref) async {
+/// Invalidate this one to refetch; [homeMonthCountProvider] follows it.
+final homeMonthDaysProvider = FutureProvider<HomeMonth>((ref) async {
   final usecase = ref.watch(getMonthUseCaseProvider);
   final status = await ref.watch(prayerStatusProvider.future);
-  final result = await usecase(month: status.date.substring(0, 7));
+  final month = status.date.substring(0, 7);
+  final result = await usecase(month: month);
   return result.fold(
     (failure) => throw failure,
-    (days) => days.fold<int>(0, (total, day) => total + day.count),
+    (days) => HomeMonth(
+      month: month,
+      today: status.date,
+      countsByDay: {
+        for (final day in days) int.parse(day.date.split('-').last): day.count,
+      },
+    ),
   );
+});
+
+final homeMonthCountProvider = FutureProvider<int>((ref) async {
+  return (await ref.watch(homeMonthDaysProvider.future)).total;
 });
 
 /// Per-prayer detail for each day of the current month.
@@ -96,7 +124,7 @@ final monthDetailProvider = FutureProvider<MonthDetailEntity>((ref) async {
   final result = await usecase(month: month);
   return result.fold(
     (failure) => throw failure,
-    (data) => data,
+    (data) => data.forMonth(month),
   );
 });
 
@@ -125,14 +153,21 @@ class PrayerNotifier extends _$PrayerNotifier {
     );
   }
 
-  Future<void> logPrayer({required String date, required String prayer}) async {
+  /// Returns the stored mark, which is the existing one if the prayer was
+  /// already marked.
+  Future<PrayerLogEntity> logPrayer({
+    required String date,
+    required String prayer,
+    bool kaza = false,
+  }) async {
     final link = ref.keepAlive();
     try {
       final result = await ref
           .read(logPrayerUseCaseProvider)
-          .call(date: date, prayer: prayer);
-      result.fold((failure) => throw failure, (_) {});
+          .call(date: date, prayer: prayer, kaza: kaza);
+      final log = result.fold((failure) => throw failure, (log) => log);
       _refreshPrayerData();
+      return log;
     } finally {
       link.close();
     }
@@ -155,7 +190,7 @@ class PrayerNotifier extends _$PrayerNotifier {
   void _refreshPrayerData() {
     ref.invalidate(prayerStatusProvider);
     ref.invalidate(monthDetailProvider);
-    ref.invalidate(homeMonthCountProvider);
+    ref.invalidate(homeMonthDaysProvider);
     ref.invalidate(statsNotifierProvider);
     ref.invalidateSelf();
   }

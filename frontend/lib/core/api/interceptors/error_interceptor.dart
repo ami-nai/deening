@@ -30,7 +30,7 @@ class ErrorInterceptor extends Interceptor {
           code: 'NO_CONNECTION',
         );
       case DioExceptionType.badResponse:
-        return _mapStatusCodeException(error.response?.statusCode);
+        return _mapStatusCodeException(error.response);
       case DioExceptionType.cancel:
         return AppException(
           message: 'Request cancelled',
@@ -44,11 +44,16 @@ class ErrorInterceptor extends Interceptor {
     }
   }
 
-  AppException _mapStatusCodeException(int? statusCode) {
+  AppException _mapStatusCodeException(Response<dynamic>? response) {
+    final statusCode = response?.statusCode;
     switch (statusCode) {
       case 400:
+        // The backend explains a refused request in `detail`, written for
+        // people (e.g. "Only today and the 3 days before it can be changed.").
+        final data = response?.data;
+        final detail = data is Map ? data['detail'] : null;
         return ValidationException(
-          message: 'Invalid request',
+          message: detail is String ? detail : 'Invalid request',
           code: '400',
         );
       case 401:
@@ -66,9 +71,22 @@ class ErrorInterceptor extends Interceptor {
           message: 'Not found',
           code: '404',
         );
+      case 429:
+        return ServerException(
+          message:
+              'Too many attempts. Please wait a few minutes and try again.',
+          code: '429',
+        );
+      case 503:
+        // e.g. "Password recovery by email isn't available yet."
+        final data = response?.data;
+        final detail = data is Map ? data['detail'] : null;
+        return ServerException(
+          message: detail is String ? detail : 'Server error',
+          code: '503',
+        );
       case 500:
       case 502:
-      case 503:
         return ServerException(
           message: 'Server error',
           code: '$statusCode',

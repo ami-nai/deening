@@ -1,45 +1,32 @@
-import 'package:json_annotation/json_annotation.dart';
 import '../../domain/entities/month_detail_entity.dart';
 
-part 'month_detail_model.g.dart';
-
-/// Custom JSON converter for the flat date-keyed object from the backend
-/// The backend returns: {"2026-08-01": {"fazr": true, ...}, ...}
-class MonthDetailMapConverter
-    implements JsonConverter<Map<String, Map<String, bool>>, Map<String, dynamic>> {
-  const MonthDetailMapConverter();
-
-  @override
-  Map<String, Map<String, bool>> fromJson(Map<String, dynamic> json) {
-    return json.map((k, v) => MapEntry(
-      k,
-      Map<String, bool>.from(v as Map),
-    ));
-  }
-
-  @override
-  Map<String, dynamic> toJson(Map<String, Map<String, bool>> object) {
-    return object;
-  }
-}
-
-@JsonSerializable(createFactory: false, explicitToJson: true)
+/// The backend returns
+/// `{"days": {"2026-08-01": {"fazr": true, ...}}, "kaza": {"2026-08-01": ["asr"]}}`.
+/// `days` marks every logged prayer, kaza included; `kaza` lists the ones
+/// prayed after their time. An older backend sent only the flat `days` map.
 class MonthDetailModel {
-  @MonthDetailMapConverter()
   final Map<String, Map<String, bool>> days;
+  final Map<String, List<String>> kaza;
 
-  MonthDetailModel({required this.days});
+  MonthDetailModel({required this.days, this.kaza = const {}});
 
-  // Custom factory to handle the flat root-level object
   factory MonthDetailModel.fromJson(Map<String, dynamic> json) {
+    final nested = json['days'] is Map;
+    final rawDays = nested ? json['days'] as Map : json;
+    final rawKaza = nested && json['kaza'] is Map ? json['kaza'] as Map : {};
     return MonthDetailModel(
-      days: const MonthDetailMapConverter().fromJson(json),
+      days: {
+        for (final entry in rawDays.entries)
+          entry.key as String: Map<String, bool>.from(entry.value as Map),
+      },
+      kaza: {
+        for (final entry in rawKaza.entries)
+          entry.key as String: List<String>.from(entry.value as List),
+      },
     );
   }
 
-  Map<String, dynamic> toJson() => _$MonthDetailModelToJson(this);
+  Map<String, dynamic> toJson() => {'days': days, 'kaza': kaza};
 
-  MonthDetailEntity toEntity() {
-    return MonthDetailEntity(days: days);
-  }
+  MonthDetailEntity toEntity() => MonthDetailEntity(days: days, kaza: kaza);
 }

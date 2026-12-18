@@ -1,7 +1,6 @@
 from logging.config import fileConfig
 
 from sqlalchemy import create_engine
-from sqlalchemy.engine import make_url
 from app.core.config import settings
 from sqlalchemy import pool
 
@@ -45,7 +44,7 @@ def run_migrations_offline() -> None:
     script output.
 
     """
-    url = make_url(settings.DATABASE_URL).set(drivername="postgresql+psycopg2")
+    url = settings.migration_database_url
     context.configure(
         url=url,
         target_metadata=target_metadata,
@@ -65,7 +64,7 @@ def run_migrations_online() -> None:
 
     """
     connectable = create_engine(
-        make_url(settings.DATABASE_URL).set(drivername="postgresql+psycopg2"),
+        settings.migration_database_url,
         poolclass=pool.NullPool,
     )
 

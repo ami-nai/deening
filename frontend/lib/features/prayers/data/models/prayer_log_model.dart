@@ -12,11 +12,19 @@ class PrayerLogModel {
   @JsonKey(name: 'prayed_at')
   final DateTime prayedAt;
 
+  @JsonKey(defaultValue: false)
+  final bool kaza;
+
+  @JsonKey(defaultValue: true)
+  final bool created;
+
   PrayerLogModel({
     required this.id,
     required this.date,
     required this.prayer,
     required this.prayedAt,
+    this.kaza = false,
+    this.created = true,
   });
 
   factory PrayerLogModel.fromJson(Map<String, dynamic> json) =>
@@ -30,6 +38,8 @@ class PrayerLogModel {
       date: date,
       prayer: prayer,
       prayedAt: prayedAt,
+      kaza: kaza,
+      created: created,
     );
   }
 }

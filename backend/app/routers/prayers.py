@@ -1,5 +1,4 @@
-from datetime import date
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.dependencies import get_current_user, get_db
@@ -8,22 +7,35 @@ from app.schemas.prayer import (
     MonthDetailResponse,
     MonthResponseItem,
     PrayerActionRequest,
+    PrayerLogRequest,
     PrayerLogResponse,
     PrayerStatusResponse,
 )
-from app.services.prayer_service import get_month, get_month_detail, get_status, log_prayer, unlog_prayer
+from app.services.prayer_service import (
+    PrayerLogError,
+    get_month,
+    get_month_detail,
+    get_status,
+    log_prayer,
+    unlog_prayer,
+)
 
 router = APIRouter(prefix="/prayers", tags=["prayers"])
 
 
 @router.post("/log", response_model=PrayerLogResponse, status_code=201)
 async def log(
-    body: PrayerActionRequest,
+    body: PrayerLogRequest,
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    log_row = await log_prayer(current_user, body.date, body.prayer, db)
-    return PrayerLogResponse.from_model(log_row)
+    try:
+        log_row, created = await log_prayer(
+            current_user, body.date, body.prayer, db, kaza=body.kaza
+        )
+    except PrayerLogError as error:
+        raise HTTPException(status_code=400, detail=str(error)) from error
+    return PrayerLogResponse.from_model(log_row, created=created)
 
 
 @router.post("/unlog", status_code=204)
@@ -32,7 +44,10 @@ async def unlog(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    await unlog_prayer(current_user, body.date, body.prayer, db)
+    try:
+        await unlog_prayer(current_user, body.date, body.prayer, db)
+    except PrayerLogError as error:
+        raise HTTPException(status_code=400, detail=str(error)) from error
 
 
 @router.get("/month", response_model=list[MonthResponseItem])

@@ -41,7 +41,8 @@ class AppColors {
 
   // App text.
   static const Color ink = Color(0xFF141A2E);
-  static const Color inkMuted = Color(0xFF98A2B3);
+  // ~4.5:1 on the canvas: the lightest grey that small text can use.
+  static const Color inkMuted = Color(0xFF687286);
   static const Color inkSubtle = Color(0xFF5C6679);
 
   // Accent for progress fills and active states.

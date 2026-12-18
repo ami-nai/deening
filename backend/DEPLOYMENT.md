@@ -14,14 +14,23 @@ docker build -t deening-api .
 
 Configure these values in the host's secret/environment settings, not in the image:
 
-- `DATABASE_URL`: `postgresql+asyncpg://USER:PASSWORD@HOST:5432/DATABASE`
-  (URL-encode credentials; configure database TLS as required by your host).
+- `DATABASE_URL`: the PostgreSQL connection string as the host gives it, e.g.
+  `postgresql://USER:PASSWORD@HOST/DATABASE?sslmode=require`. `postgres://`, `postgresql+asyncpg://`,
+  `sslmode` and `ssl` are all accepted; the backend derives the asyncpg (app) and
+  psycopg2 (migrations) forms itself. URL-encode credentials.
 - `SECRET_KEY`: a strong, randomly generated signing secret, stable across restarts.
 - `ENVIRONMENT`: `production`.
-- `RESEND_API_KEY`: your email provider API key.
-- `EMAIL_FROM`: an authorized sender for recovery emails.
-- `REDIS_URL`: required by current settings, but no application code currently uses
-  Redis. `redis://localhost:6379/0` is sufficient until background tasks are added.
+- `RESEND_API_KEY` and `EMAIL_FROM` (optional): the Resend key and a sender on a
+  domain verified there. Without both, password recovery answers 503 "isn't available yet".
+- `RUN_MIGRATIONS` (optional): `true` runs `alembic upgrade head` before the server
+  starts. Use it only with a single instance (e.g. Render's free plan, see `render.yaml`).
+- `CORS_ORIGINS` (optional): comma-separated browser origins allowed to call the
+  API. The mobile app does not need CORS; leave it empty unless a web client is added.
+- `FORWARDED_ALLOW_IPS`: the address of the host's reverse proxy (or `*` if only the
+  proxy can reach the container). Uvicorn then uses the real client IP from
+  `X-Forwarded-For`, which the auth rate limits depend on; without it every user
+  shares the proxy's limit.
+- `REDIS_URL` (optional): reserved for future background jobs; nothing uses it yet.
 - `PORT`: supplied by the host; defaults to `8000`.
 
 The image excludes local environment files and runs as an unprivileged user.
@@ -32,6 +41,9 @@ Run `alembic upgrade head` once as the release/pre-deploy command against the
 configured database, before starting the new application version. Do not run
 migrations concurrently in every replica. Both migrations and the application
 use `DATABASE_URL`; migrations use the synchronous PostgreSQL driver.
+
+Run a single application process. Auth rate limits are counted in memory per
+process; move them to Redis before adding workers or replicas.
 
 Use `/health` as the HTTP health check. It checks the application process, not
 its database. Also verify authentication and prayer reads/writes after deployment.

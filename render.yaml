@@ -1,0 +1,31 @@
+# Render Blueprint for the backend (free plan). In Render: New > Blueprint,
+# pick this repository, then paste DATABASE_URL (Neon's direct connection
+# string, as copied) when asked. See PUBLISHING.md, section 3.
+services:
+  - type: web
+    name: deening-api
+    runtime: docker
+    plan: free
+    region: singapore
+    branch: main
+    dockerfilePath: ./backend/Dockerfile
+    dockerContext: ./backend
+    healthCheckPath: /health
+    autoDeploy: true
+    buildFilter:
+      paths:
+        - backend/**
+    envVars:
+      - key: DATABASE_URL
+        sync: false
+      - key: SECRET_KEY
+        generateValue: true
+      - key: ENVIRONMENT
+        value: production
+      - key: RUN_MIGRATIONS
+        value: "true"
+      # Only Render's proxy reaches the container; trust its client address.
+      - key: FORWARDED_ALLOW_IPS
+        value: "*"
+      # Add RESEND_API_KEY and EMAIL_FROM later in the dashboard, once a domain
+      # is verified in Resend. Until then password recovery says it is unavailable.

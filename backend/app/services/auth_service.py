@@ -5,7 +5,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.security import(
-    hash_password, verify_password, generate_recovery_code,
+    hash_password, verify_password, generate_recovery_code, codes_match,
 )
 from app.core.email import send_recovery_email
 from app.core.config import settings
@@ -46,12 +46,29 @@ async def register_user(body: RegisterRequest, db: AsyncSession) -> dict:
     
     return await issue_session(user, db)
 
-async def login_user(body: LoginRequest, db: AsyncSession) -> dict:
+def _login_name(identifier: str) -> str:
     # Registration forbids @ in usernames, so the two namespaces are unambiguous.
-    identifier = body.username.strip()
-    lookup = (User.email == identifier.lower()) if '@' in identifier else (User.username == identifier)
+    identifier = identifier.strip()
+    return identifier.lower() if '@' in identifier else identifier
+
+
+async def _find_login_user(identifier: str, db: AsyncSession) -> User | None:
+    name = _login_name(identifier)
+    lookup = (User.email == name) if '@' in name else (User.username == name)
     result = await db.execute(select(User).where(lookup))
-    user = result.scalar_one_or_none()
+    return result.scalar_one_or_none()
+
+
+async def login_account_key(identifier: str, db: AsyncSession) -> str:
+    """The account a login names, for rate limiting: its id when it exists,
+    so an account's username and email share one count; otherwise the name
+    as it would be looked up."""
+    user = await _find_login_user(identifier, db)
+    return f"user:{user.id}" if user else f"name:{_login_name(identifier)}"
+
+
+async def login_user(body: LoginRequest, db: AsyncSession) -> dict:
+    user = await _find_login_user(body.username, db)
 
     if not user or not verify_password(body.password, user.password_hash):
         raise HTTPException(
@@ -74,12 +91,21 @@ async def send_recovery_code(email: str, db: AsyncSession) -> None:
     if not user:
         return
     
-    code = generate_recovery_code()
-    user.recovery_code = code
-    user.recovery_code_expires_at = datetime.now(timezone.utc) + timedelta(
-        minutes=settings.RECOVERY_CODE_EXPIRE_MINUTES
-    )
-    await db.commit()
+    # Resend a code that is still valid rather than replace it, so someone
+    # requesting codes for this address can't cancel the one its owner has.
+    now = datetime.now(timezone.utc)
+    expires = user.recovery_code_expires_at
+    if expires is not None and expires.tzinfo is None:
+        expires = expires.replace(tzinfo=timezone.utc)
+    if user.recovery_code and expires is not None and expires > now:
+        code = user.recovery_code
+    else:
+        code = generate_recovery_code()
+        user.recovery_code = code
+        user.recovery_code_expires_at = now + timedelta(
+            minutes=settings.RECOVERY_CODE_EXPIRE_MINUTES
+        )
+        await db.commit()
     await send_recovery_email(email, code)
 
 async def reset_password(email: str, code: str, new_password: str, db: AsyncSession):
@@ -92,7 +118,7 @@ async def reset_password(email: str, code: str, new_password: str, db: AsyncSess
             detail="Invalid or expired code",
         )
     
-    if user.recovery_code != code:
+    if not codes_match(user.recovery_code, code):
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Invalid or expired code",

@@ -6,9 +6,12 @@ import '../models/prayer_status_model.dart';
 import '../models/month_detail_model.dart';
 
 abstract class PrayerRemoteDataSource {
+  /// [kaza]: prayed after its time. The backend ignores it for the current
+  /// prayer, which is always on time.
   Future<PrayerLogModel> logPrayer({
     required String date,
     required String prayer,
+    bool kaza = false,
   });
 
   Future<void> unlogPrayer({
@@ -38,6 +41,7 @@ class PrayerRemoteDataSourceImpl implements PrayerRemoteDataSource {
   Future<PrayerLogModel> logPrayer({
     required String date,
     required String prayer,
+    bool kaza = false,
   }) async {
     try {
       final response = await dio.post(
@@ -45,6 +49,7 @@ class PrayerRemoteDataSourceImpl implements PrayerRemoteDataSource {
         data: {
           'date': date,
           'prayer': prayer,
+          'kaza': kaza,
         },
       );
 

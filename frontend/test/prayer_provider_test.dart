@@ -21,7 +21,9 @@ String _today() {
 class FakePrayerRepository implements PrayerRepository {
   final List<DailyCountEntity> days;
   final Set<String> _logged = {};
+  final Map<String, bool> _storedKaza = {};
   int logCalls = 0;
+  bool? lastKaza;
   int unlogCalls = 0;
   int detailCalls = 0;
   PrayerStatusEntity status;
@@ -50,13 +52,25 @@ class FakePrayerRepository implements PrayerRepository {
     return Right(days);
   }
 
+  /// A mark made elsewhere (another device) that [status] doesn't show yet.
+  void markedElsewhere(String date, String prayer, {bool kaza = false}) {
+    _logged.add('$date/$prayer');
+    _storedKaza['$date/$prayer'] = kaza;
+  }
+
   @override
   Future<Either<Failure, PrayerLogEntity>> logPrayer({
     required String date,
     required String prayer,
+    bool kaza = false,
   }) async {
     logCalls += 1;
-    if (_logged.add('$date/$prayer')) {
+    lastKaza = kaza;
+    // Like the backend: an existing mark is kept as it is.
+    final key = '$date/$prayer';
+    final created = _logged.add(key);
+    if (created) {
+      _storedKaza[key] = kaza;
       final index = days.indexWhere((day) => day.date == date);
       if (index >= 0) {
         days[index] = days[index].copyWith(count: days[index].count + 1);
@@ -66,7 +80,12 @@ class FakePrayerRepository implements PrayerRepository {
     }
     return Right(
       PrayerLogEntity(
-          id: '1', date: date, prayer: prayer, prayedAt: DateTime.now()),
+          id: '1',
+          date: date,
+          prayer: prayer,
+          prayedAt: DateTime.now(),
+          kaza: _storedKaza[key]!,
+          created: created),
     );
   }
 
@@ -76,6 +95,7 @@ class FakePrayerRepository implements PrayerRepository {
     required String prayer,
   }) async {
     unlogCalls += 1;
+    _storedKaza.remove('$date/$prayer');
     if (_logged.remove('$date/$prayer')) {
       final index = days.indexWhere((day) => day.date == date);
       if (index >= 0) {

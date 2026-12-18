@@ -8,21 +8,117 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models.prayer_log import PrayerLog, PrayerType
 from app.models.user import User
 from app.models.user_stats import UserStats
-from app.services.prayer_times import get_current_prayer_context
+from app.services.prayer_times import PrayerWindow, calculation_for, get_prayer_window
 
 COMPLETE_DAY_COUNT = 5
 
+# How many prayer days before the current one can still be marked or
+# unmarked, for when someone forgot to tap. Older days are read-only.
+BACKFILL_DAYS = 3
+_WINDOW_MESSAGE = (
+    f"Only today and the {BACKFILL_DAYS} days before it can be changed."
+)
+
+PRAYER_ORDER = [p.value for p in PrayerType]
+
+
+class PrayerLogError(ValueError):
+    """A mark the rules don't allow: a prayer not yet due, or too far back."""
+
+
+def _active_window(user: User, now: datetime) -> tuple[PrayerWindow | None, date]:
+    """The prayer window around now and the prayer day it belongs to.
+
+    Without a location (or in polar day/night) there is no window, and the
+    day is the user's local calendar date.
+    """
+    try:
+        tzinfo = ZoneInfo(user.timezone)
+    except Exception:
+        tzinfo = ZoneInfo("UTC")
+    today = now.astimezone(tzinfo).date()
+    if user.latitude is not None and user.longitude is not None:
+        try:
+            window = get_prayer_window(
+                user.latitude, user.longitude, now, user.timezone,
+                calculation_for(user),
+            )
+            return window, window.day
+        except (ValueError, RuntimeError, ZoneInfoNotFoundError):
+            pass
+    return None, today
+
+
+def has_started(prayer: str, active_prayer: str | None, next_prayer: str | None) -> bool:
+    """Whether a prayer of the active day has begun.
+
+    Every prayer before the next one has. A next Fazr starts the next prayer
+    day, so then all of today's have. With no schedule, none is held back.
+    """
+    if active_prayer is not None:
+        return PRAYER_ORDER.index(prayer) <= PRAYER_ORDER.index(active_prayer)
+    if next_prayer is not None and next_prayer != PRAYER_ORDER[0]:
+        return PRAYER_ORDER.index(prayer) < PRAYER_ORDER.index(next_prayer)
+    return True
+
+
+def check_log_allowed(
+    prayer_date: date,
+    prayer: str,
+    kaza: bool,
+    active_prayer: str | None,
+    active_day: date,
+    next_prayer: str | None = None,
+) -> bool:
+    """Validate a mark and return whether it is stored as kaza.
+
+    A prayer marked while its time is in progress is on time. Others that
+    have begun, today or within the backfill window, are on time or kaza as
+    the user says; that includes Fazr after sunrise, when no prayer is in
+    progress until Zuhr.
+    """
+    if prayer_date > active_day:
+        raise PrayerLogError("This prayer's time hasn't started yet.")
+    check_in_window(prayer_date, active_day)
+    if prayer_date == active_day:
+        if not has_started(prayer, active_prayer, next_prayer):
+            raise PrayerLogError("This prayer's time hasn't started yet.")
+        if prayer == active_prayer:
+            return False
+    return kaza
+
+
+def check_in_window(prayer_date: date, active_day: date) -> None:
+    """Refuse a change to a day older than the backfill window."""
+    if prayer_date < active_day - timedelta(days=BACKFILL_DAYS):
+        raise PrayerLogError(_WINDOW_MESSAGE)
+
 
 async def log_prayer(
-    user: User, prayer_date: date, prayer: PrayerType, db: AsyncSession
-) -> PrayerLog:
+    user: User,
+    prayer_date: date,
+    prayer: PrayerType,
+    db: AsyncSession,
+    kaza: bool = False,
+) -> tuple[PrayerLog, bool]:
+    """Store a mark. Returns the stored row and whether this call created
+    it; an existing mark is kept as it is, on time or kaza."""
+
+    now = datetime.now(timezone.utc)
+    window, active_day = _active_window(user, now)
+    is_kaza = check_log_allowed(
+        prayer_date, prayer.value, kaza,
+        window.prayer if window else None, active_day,
+        window.next_prayer if window else None,
+    )
     stmt = (
         pg_insert(PrayerLog)
         .values(
             user_id=user.id,
             prayer_date=prayer_date,
             prayer=prayer.value,
-            prayed_at=datetime.now(timezone.utc),
+            prayed_at=now,
+            is_kaza=is_kaza,
         )
         .on_conflict_do_nothing(
             index_elements=["user_id", "prayer_date", "prayer"]
@@ -33,7 +129,8 @@ async def log_prayer(
     result = await db.execute(stmt)
     inserted = result.first()
 
-    if inserted is not None:
+    # Only prayers prayed on time count towards the total.
+    if inserted is not None and not is_kaza:
         await _increment_total(user.id, db)
 
     await db.commit()
@@ -45,21 +142,27 @@ async def log_prayer(
             PrayerLog.prayer == prayer.value,
         )
     )
-    return row.scalar_one()
+    return row.scalar_one(), inserted is not None
 
 
 async def unlog_prayer(
     user: User, prayer_date: date, prayer: PrayerType, db: AsyncSession
 ) -> None:
+    # A day that can't be marked again can't be unmarked either.
+    _, active_day = _active_window(user, datetime.now(timezone.utc))
+    check_in_window(prayer_date, active_day)
     result = await db.execute(
-        delete(PrayerLog).where(
+        delete(PrayerLog)
+        .where(
             PrayerLog.user_id == user.id,
             PrayerLog.prayer_date == prayer_date,
             PrayerLog.prayer == prayer.value,
         )
+        .returning(PrayerLog.is_kaza)
     )
+    deleted = result.all()
 
-    if result.rowcount > 0:
+    if deleted and not deleted[0][0]:
         await _decrement_total(user.id, db)
 
     await db.commit()
@@ -81,20 +184,23 @@ async def get_month(
             PrayerLog.user_id == user.id,
             PrayerLog.prayer_date >= start,
             PrayerLog.prayer_date <= end,
+            PrayerLog.is_kaza.is_(False),
         )
         .group_by(PrayerLog.prayer_date)
         .order_by(PrayerLog.prayer_date)
     )
 
+    # Counts prayers prayed on time; kaza is shown in the detail, not counted.
     return [{"date": row[0], "count": row[1]} for row in result.all()]
 
 
 async def get_month_detail(
     user: User, month: str, db: AsyncSession
-) -> dict[date, dict[str, bool]]:
-    """Return per-prayer flags for each day in the month.
-    
-    Format: {date(2026-04-01): {"fazr": true, "zuhr": false, ...}, ...}
+) -> dict[str, object]:
+    """Return per-prayer flags for each day in the month, and the kaza ones.
+
+    Format: {"days": {date: {"fazr": true, "zuhr": false, ...}},
+             "kaza": {date: ["asr", ...]}}
     """
     year, month_number = (int(part) for part in month.split("-"))
     start = date(year, month_number, 1)
@@ -104,7 +210,7 @@ async def get_month_detail(
         end = date(year, month_number + 1, 1) - timedelta(days=1)
 
     result = await db.execute(
-        select(PrayerLog.prayer_date, PrayerLog.prayer)
+        select(PrayerLog.prayer_date, PrayerLog.prayer, PrayerLog.is_kaza)
         .where(
             PrayerLog.user_id == user.id,
             PrayerLog.prayer_date >= start,
@@ -113,16 +219,16 @@ async def get_month_detail(
         .order_by(PrayerLog.prayer_date)
     )
 
-    # Build map: date -> {prayer: bool}
-    detail: dict[date, dict[str, bool]] = {}
-    for row in result.all():
-        prayer_date = row[0]
-        prayer = row[1]
-        if prayer_date not in detail:
-            detail[prayer_date] = {p.value: False for p in PrayerType}
-        detail[prayer_date][prayer] = True
+    days: dict[date, dict[str, bool]] = {}
+    kaza: dict[date, list[str]] = {}
+    for prayer_date, prayer, is_kaza in result.all():
+        if prayer_date not in days:
+            days[prayer_date] = {p.value: False for p in PrayerType}
+        days[prayer_date][prayer] = True
+        if is_kaza:
+            kaza.setdefault(prayer_date, []).append(prayer)
 
-    return detail
+    return {"days": days, "kaza": kaza}
 
 
 async def get_status(user: User, db: AsyncSession) -> dict[str, object]:
@@ -134,33 +240,37 @@ async def get_status(user: User, db: AsyncSession) -> dict[str, object]:
     # Use one instant for both the calendar date and the active prayer window.
     now = datetime.now(timezone.utc)
     today = now.astimezone(tzinfo).date()
-    current_prayer = None
-    current_prayer_date = None
-    if user.latitude is not None and user.longitude is not None:
-        try:
-            current_prayer, current_prayer_date = get_current_prayer_context(
-                user.latitude, user.longitude, now, user.timezone,
-            )
-        except (ValueError, RuntimeError, ZoneInfoNotFoundError):
-            # Polar day/night or invalid timezone: do not guess a prayer or
-            # prevent the user from accessing their saved history.
-            pass
+    # Without a location, or in polar day/night, there is no current prayer:
+    # don't guess one, and keep the saved history reachable. Between sunrise
+    # and Zuhr there is none either, but the day and the next prayer are known.
+    window, prayer_day = _active_window(user, now)
+    current_prayer = window.prayer if window else None
+    current_prayer_date = prayer_day if window else None
 
     # Home cards share one prayer day, rolling over at Fajr, not midnight.
-    prayer_day = current_prayer_date or today
     result = await db.execute(
-        select(PrayerLog.prayer_date, PrayerLog.prayer).where(
+        select(PrayerLog.prayer_date, PrayerLog.prayer, PrayerLog.is_kaza).where(
             PrayerLog.user_id == user.id,
             PrayerLog.prayer_date == prayer_day,
         )
     )
-    marked = {(row[0], row[1]) for row in result.all()}
+    rows = result.all()
+    marked = {(row[0], row[1]) for row in rows}
+    kaza = [row[1] for row in rows if row[2] and row[0] == prayer_day]
     return {
         "date": today,
         "prayers": {p.value: (prayer_day, p.value) in marked for p in PrayerType},
+        "kaza_prayers": [p for p in PRAYER_ORDER if p in kaza],
         "current_prayer": current_prayer,
         "current_prayer_date": current_prayer_date,
         "current_prayer_marked": (current_prayer_date, current_prayer) in marked,
+        # For the countdown on home; instants in UTC.
+        "current_prayer_ends_at": window.ends_at if window else None,
+        "next_prayer": window.next_prayer if window else None,
+        "next_prayer_at": window.next_at if window else None,
+        "backfill_from": prayer_day - timedelta(days=BACKFILL_DAYS),
+        # The app sends anyone who hasn't finished setup there first.
+        "setup_complete": getattr(user, "setup_completed_at", None) is not None,
     }
 
 
@@ -179,9 +289,10 @@ async def get_stats(user: User, db: AsyncSession) -> dict[str, int]:
 
 
 async def _get_complete_dates(user_id: object, db: AsyncSession) -> set[date]:
+    # A day is complete when all five were prayed on time.
     result = await db.execute(
         select(PrayerLog.prayer_date, func.count())
-        .where(PrayerLog.user_id == user_id)
+        .where(PrayerLog.user_id == user_id, PrayerLog.is_kaza.is_(False))
         .group_by(PrayerLog.prayer_date)
     )
     return {
