@@ -8,6 +8,7 @@ import 'package:go_router/go_router.dart';
 import 'core/api/session_events.dart';
 import 'core/location/location_sync.dart';
 import 'core/location/location_screen.dart';
+import 'core/location/setup_screen.dart';
 import 'features/auth/ui/providers/auth_provider.dart';
 import 'features/stats/ui/providers/stats_provider.dart';
 import 'core/storage/secure_storage.dart';
@@ -104,6 +105,9 @@ class _AppState extends ConsumerState<App> with WidgetsBindingObserver {
     if (_syncingLocation) return;
     _syncingLocation = true;
     try {
+      // Until setup is done, the setup screen asks for the location itself;
+      // a background check would raise the GPS prompt behind it.
+      if (!await _isSetupComplete()) return;
       final updated = await ref.read(locationSyncProvider)();
       if (updated && mounted) await _refreshToday();
     } finally {
@@ -111,9 +115,38 @@ class _AppState extends ConsumerState<App> with WidgetsBindingObserver {
     }
   }
 
+  Future<bool> _isSetupComplete() async {
+    try {
+      if (!await widget.secureStorage.hasAccessToken()) return false;
+      return (await ref.read(prayerStatusProvider.future)).setupComplete;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// Sends a signed-in user who hasn't finished setup there, from wherever
+  /// they are. The splash and the sign-in screens decide for themselves.
+  void _openSetup() {
+    const exempt = {
+      '/setup',
+      '/splash',
+      '/login',
+      '/register',
+      '/recover',
+      '/onboarding',
+    };
+    if (exempt.contains(_router.routeInformationProvider.value.uri.path)) {
+      return;
+    }
+    _cancelLateRedirect();
+    _automaticPrayerPath = null;
+    _router.go('/setup');
+  }
+
   void _followCurrentPrayer(PrayerStatusEntity status) {
     final path = _automaticPrayerPath;
-    if (path == null || _router.routeInformationProvider.value.uri.path != path) {
+    if (path == null ||
+        _router.routeInformationProvider.value.uri.path != path) {
       return;
     }
     final next = status.currentPrayer;
@@ -189,8 +222,13 @@ class _AppState extends ConsumerState<App> with WidgetsBindingObserver {
     ref.listen(prayerStatusProvider, (_, next) {
       // Loading/error states must never navigate using a cached old prayer.
       if (!next.isLoading && !next.hasError && next.valueOrNull != null) {
-        if (_maybeLateRedirect(next.valueOrNull!)) return;
-        _followCurrentPrayer(next.valueOrNull!);
+        final status = next.valueOrNull!;
+        if (!status.setupComplete) {
+          _openSetup();
+          return;
+        }
+        if (_maybeLateRedirect(status)) return;
+        _followCurrentPrayer(status);
       }
     });
     ref.listen(authNotifierProvider, (previous, next) {
@@ -244,6 +282,18 @@ class _AppState extends ConsumerState<App> with WidgetsBindingObserver {
           return '/login';
         }
 
+        // Setup (location, method, Asr) comes before anything else. A status
+        // still loading may be an old one, so only a settled one decides.
+        if (hasToken) {
+          final known = ref.read(prayerStatusProvider);
+          final setupComplete =
+              known.isLoading ? null : known.valueOrNull?.setupComplete;
+          if (state.matchedLocation == '/setup') {
+            return setupComplete == true ? '/home' : null;
+          }
+          if (setupComplete == false) return '/setup';
+        }
+
         // If the current prayer window hasn't been prayed yet, send the
         // user straight to that prayer screen. Only fires once per session so
         // the prayer screens' back button can return home without a bounce.
@@ -258,6 +308,7 @@ class _AppState extends ConsumerState<App> with WidgetsBindingObserver {
               _armLateRedirect();
               return null;
             }
+            if (!status.setupComplete) return '/setup';
             final current = status.currentPrayer;
             if (current != null && !status.isCurrentPrayerMarked) {
               ref.read(prayerRedirectShownProvider.notifier).state = true;
@@ -301,6 +352,7 @@ class _AppState extends ConsumerState<App> with WidgetsBindingObserver {
           builder: (context, state) => const HomeScreen(),
         ),
         GoRoute(path: '/location', builder: (_, __) => const LocationScreen()),
+        GoRoute(path: '/setup', builder: (_, __) => const SetupScreen()),
         GoRoute(
           path: '/prayers',
           name: 'prayers',

@@ -1,6 +1,6 @@
 # Deening — Feature Status
 
-Last updated: 2026-12-04
+Last updated: 2026-12-18
 
 This document tracks what is implemented, what is partially implemented, and what remains. See `ARCHITECTURE.md` for how the pieces fit together.
 
@@ -52,12 +52,14 @@ This document tracks what is implemented, what is partially implemented, and wha
 
 Counted in memory per backend process (`backend/app/core/rate_limit.py`). Over the limit, the API returns `429` with a `Retry-After` header. The app shows "Too many attempts. Please wait a few minutes and try again."
 
-| Endpoint | Per client IP | Per account / email |
-|---|---|---|
-| `POST /auth/login` | 30 per 15 min | 10 failed logins per 15 min |
-| `POST /auth/register` | 10 per hour | — |
-| `POST /auth/recover` | 10 per hour | 3 emails per 15 min |
-| `POST /auth/reset` | 30 per 15 min | 5 wrong codes per 15 min |
+| Endpoint | Per client IP | Per account / email, from one IP | Per account / email, from all IPs |
+|---|---|---|---|
+| `POST /auth/login` | 30 per 15 min | 10 failed logins per 15 min | 50 failed logins per 15 min |
+| `POST /auth/register` | 10 per hour | — | — |
+| `POST /auth/recover` | 10 per hour | 3 emails per 15 min | 10 emails per hour |
+| `POST /auth/reset` | 30 per 15 min | 5 wrong codes per 15 min | 10 wrong codes per 15 min |
+
+Counting per account and address means one attacker can't lock the owner out on their own network; the looser all-address cap stops guessing spread over many addresses. A login's account is the user it resolves to, so an account's username and email share one count. A recovery request while a code is still valid resends that code instead of replacing it, so repeated requests can't cancel the owner's code.
 
 ### Partial / pending
 
@@ -81,10 +83,11 @@ Counted in memory per backend process (`backend/app/core/rate_limit.py`). Over t
 - Monthly counts, per-day month detail and daily status with the current prayer.
 - One parameterized `PrayerScreen` serves `/fazr`, `/zuhr`, `/asr`, `/maghrib` and `/isha`; per-prayer colours, icon and Isha's stars live in `PrayerScreenTheme`.
 - Swipe-to-mark fetches fresh status first so the correct prayer date is used (Isha after midnight belongs to the previous day).
-- Home: a sky that follows the current prayer; the time, date and current prayer's name with its marked state; the day drawn as the sun's path with the five prayers on it (tap to open one); a per-day strip of the month with the monthly total and streak (tap for Stats); menu with Location and logout.
+- Home: a sky that follows the current prayer; the time, date and current prayer's name with its marked state; inside the sun's path, the time left to pray it ("34m left to pray"), or once marked, the time until the next ("1h 5m until Maghrib"). Fazr's time ends at sunrise; from then until Zuhr home greets the user, says no prayer is due, counts down to Zuhr, and shows a morning sky; the day drawn as the sun's path with the five prayers on it (tap to open one); a per-day strip of the month with the monthly total and streak (tap for Stats); menu with Location and logout.
 - After marking: haptic feedback and a check on the prayer screen, then home with an Undo snackbar. A marked prayer's screen shows its state and offers "Mark as not prayed".
-- Kaza: marking a prayer earlier than the current one asks "On time" or "Kaza". Kaza prayers show as faded marks (home's sun path, the prayer screen, Stats) and are never counted. The current prayer is always on time.
-- Backfill: the active prayer day and the 3 days before it can be marked, from the prayer screens or from a day in Stats. Prayers whose time hasn't started can't be marked; the backend's reason is shown when it refuses.
+- Kaza: marking a prayer earlier than the current one asks "On time" or "Kaza", as does Fazr after sunrise. Kaza prayers show as faded marks (home's sun path, the prayer screen, Stats) and are never counted. The current prayer, while its time is in progress, is always on time.
+- Backfill: the active prayer day and the 3 days before it can be marked or unmarked, from the prayer screens or from a day in Stats; the backend refuses both outside that window. Prayers whose time hasn't started can't be marked; the backend's reason is shown when it refuses.
+- Marking a prayer that is already marked (e.g. on another device) keeps the stored mark; the log response says so (`created: false`, with the stored `kaza`), and the app shows it without an Undo.
 - Logging and unlogging invalidate status, monthly data and stats.
 
 ### Pending
@@ -105,7 +108,9 @@ Counted in memory per backend process (`backend/app/core/rate_limit.py`). Over t
 ### Done
 
 - Prayer times from `adhanpy`, aligned to the local date, including date-line regions, DST and polar cases.
-- Calculation method and Asr (Standard or Hanafi) are selectable on the Location page. Until the user chooses, each follows the region by timezone: Bangladesh, Pakistan, India and Afghanistan use Karachi with Hanafi Asr; Saudi Arabia Umm al-Qura; Egypt Egyptian; UAE Dubai; Qatar, Kuwait, Singapore/Malaysia/Indonesia, France and the US/Canada their own methods; Turkey Muslim World League with Hanafi Asr; elsewhere Muslim World League with Standard Asr.
+- Far from the equator in summer (from about 47–55°, by method) the sky never gets dark enough for the method's Fajr and Isha angles. The twilight-angle rule (Aladhan's default) is used there: Fajr falls within the last angle/60 of the night and Isha within the first. The library's default had put both at the middle of the night (London, 21 June: 01:02 instead of 02:31 and 23:27). It changes nothing below about 45°, so Bangladesh is unaffected. Where a fixed-interval Isha (Umm al-Qura, Qatar) would come after the next Fajr, as near the Arctic Circle in June, no prayer is treated as in progress, as in polar day.
+- First-run setup, required before the app can be used (`/setup`): where the user is (phone's location or a city), the calculation method ("For your region" preselected), and the Asr they follow (Standard or Hanafi, no default; the area's common one is labelled). `POST /api/v1/users/setup` saves `{method, madhab}` (madhab required, location saved first) and sets `users.setup_completed_at` (migration `f2a6c9d1e7b3`). `GET /prayers/status`, `GET /users/location` and `GET /auth/me` report `setup_complete`; the app sends anyone without it to setup, and holds background GPS checks until it is done.
+- Calculation method and Asr (Standard or Hanafi) can be changed later on the Location page. Asr has no regional option there: it is the user's own. A method left on "For your region" follows the region by timezone: Bangladesh, Pakistan, India and Afghanistan use Karachi with Hanafi Asr; Saudi Arabia Umm al-Qura; Egypt Egyptian; UAE Dubai; Qatar, Kuwait, Singapore/Malaysia/Indonesia, France and the US/Canada their own methods; Turkey Muslim World League with Hanafi Asr; elsewhere Muslim World League with Standard Asr.
 - `PUT /api/v1/users/calculation` saves `{method, madhab}`; null follows the region. Stored in `users.calc_method` and `users.madhab` (migration `e4b8a1c3d2f5`).
 - Automatic GPS checks on launch, sign-in and resume when the last check is 6+ hours old or the timezone changed; updates on 5 km movement or timezone change.
 - Home menu → Location: the place in use with today's five prayer times there (to check against the local mosque), and one choice between Automatic (phone's location, with Refresh) and A city I choose (search via Open-Meteo/GeoNames). A chosen city pauses automatic updates.
@@ -115,8 +120,8 @@ Counted in memory per backend process (`backend/app/core/rate_limit.py`). Over t
 
 ### Pending
 
-- Configurable polar estimation rule.
-- Optional: prayer-time display on the home screen.
+- A choice of far-north rule (twilight angle for everyone now) and a polar estimation rule.
+- Optional: the day's prayer start times on the home screen (it shows the time left, not the times).
 
 ### Key files
 
@@ -185,8 +190,7 @@ Counted in memory per backend process (`backend/app/core/rate_limit.py`). Over t
 ```bash
 # Backend tests (from backend/, with DATABASE_URL, SECRET_KEY and RESEND_API_KEY set;
 # the tests use in-memory SQLite and do not connect to PostgreSQL)
-python -m unittest tests.test_auth_sessions tests.test_locations tests.test_prayer_dates \
-  tests.test_recovery_email tests.test_rate_limit
+python -m unittest discover -s tests
 
 # Frontend analysis and tests
 cd frontend

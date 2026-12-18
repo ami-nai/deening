@@ -30,6 +30,7 @@ class ClockPrayerRepository extends FakePrayerRepository {
   String? currentPrayer;
   String? currentPrayerDate;
   bool? currentPrayerMarked;
+  bool setupComplete = true;
   final requestedMonths = <String>[];
   int statusCalls = 0;
   bool failStatus = false;
@@ -43,7 +44,8 @@ class ClockPrayerRepository extends FakePrayerRepository {
         prayers: const {},
         currentPrayer: currentPrayer,
         currentPrayerDate: currentPrayerDate,
-        currentPrayerMarked: currentPrayerMarked));
+        currentPrayerMarked: currentPrayerMarked,
+        setupComplete: setupComplete));
   }
 
   @override
@@ -241,6 +243,36 @@ void main() {
     await tester.pumpAndSettle();
     expect(repo.lastKaza, true);
     expect(find.text('Zuhr marked as kaza'), findsOneWidget);
+  });
+
+  testWidgets('a prayer already marked elsewhere keeps its mark, without Undo',
+      (tester) async {
+    // Marked as kaza on another device while this one asked the question.
+    final repo = ClockPrayerRepository()
+      ..currentPrayer = 'asr'
+      ..currentPrayerDate = '2026-11-30'
+      ..markedElsewhere('2026-11-30', 'zuhr', kaza: true);
+    final router = GoRouter(initialLocation: '/zuhr', routes: [
+      GoRoute(
+          path: '/zuhr', builder: (_, __) => const MarkScreen(prayer: 'zuhr')),
+      GoRoute(
+          path: '/home',
+          builder: (_, __) => const Scaffold(body: Text('Home'))),
+    ]);
+    addTearDown(router.dispose);
+    await tester.pumpWidget(ProviderScope(
+      overrides: [prayerRepositoryProvider.overrideWithValue(repo)],
+      child: MaterialApp.router(routerConfig: router),
+    ));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Mark'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('On time'));
+    await tester.pumpAndSettle();
+    expect(repo.lastKaza, false);
+    expect(find.text('Zuhr was already marked as kaza'), findsOneWidget);
+    expect(find.text('Undo'), findsNothing);
+    expect(repo.unlogCalls, 0);
   });
 
   testWidgets('dismissing the kaza question marks nothing', (tester) async {

@@ -82,6 +82,19 @@ class SkyTheme {
     glow: Color(0xFFFFF1DA),
   );
 
+  /// Between sunrise and Zuhr, when no prayer is due: clear early light
+  /// over a fresh green-teal land, the risen sun a warm gold.
+  static const morning = SkyPalette(
+    top: Color(0xFFF6F9F4),
+    horizon: Color(0xFFF2E2AE),
+    ground: Color(0xFF2D7364),
+    deep: Color(0xFF133D35),
+    skyInk: Color(0xFF1A2A25),
+    groundInk: Colors.white,
+    body: Color(0xFFFFCF4D),
+    glow: Color(0xFFFFEDA8),
+  );
+
   /// Zuhr screen: white into bright yellow, warm gold below.
   static const zuhr = SkyPalette(
     top: Color(0xFFFFFAE6),
@@ -152,11 +165,14 @@ class SkyTheme {
 
   static const _byPrayer = {
     'fazr': fazr,
+    'morning': morning,
     'zuhr': zuhr,
     'asr': asr,
     'maghrib': maghrib,
     'isha': isha,
   };
 
+  /// The sky for a phase of the day: a prayer, or `'morning'` between
+  /// sunrise and Zuhr (`PrayerStatusEntity.phase`).
   static SkyPalette forPrayer(String? prayer) => _byPrayer[prayer] ?? neutral;
 }

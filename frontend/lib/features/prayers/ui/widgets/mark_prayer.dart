@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../../../core/error/failures.dart';
 import '../../../../shared/theme/prayer_screen_theme.dart';
+import '../../domain/entities/prayer_log_entity.dart';
 import '../../domain/entities/prayer_status_entity.dart';
 import '../providers/prayer_provider.dart';
 import 'kaza_choice_sheet.dart';
@@ -20,8 +21,9 @@ String markFailureMessage(Object error) => error is ValidationFailure
 /// Logs [prayer] for its backend-resolved prayer date, then returns home with
 /// an Undo snackbar. A prayer earlier than the current one first asks whether
 /// it was prayed on time or as kaza. [onMarked] runs after a successful log,
-/// with that choice, and before leaving, so the screen can show its
-/// confirmation. Shows a SnackBar on failure.
+/// with the stored choice, and before leaving, so the screen can show its
+/// confirmation. A prayer already marked (e.g. on another device) keeps its
+/// mark and gets no Undo. Shows a SnackBar on failure.
 Future<void> markPrayer(
   BuildContext context,
   WidgetRef ref,
@@ -29,13 +31,14 @@ Future<void> markPrayer(
   Future<void> Function(bool kaza)? onMarked,
 }) async {
   final String date;
-  final bool kaza;
+  final PrayerLogEntity log;
   try {
     // Always get the backend's current date; cached/device dates can be wrong
     // after midnight, app suspension, or a timezone change.
     final status = await ref.refresh(prayerStatusProvider.future);
     if (!context.mounted) return;
     date = status.dateFor(prayer);
+    final bool kaza;
     switch (status.ruleFor(date, prayer)) {
       case MarkRule.notYet:
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(
@@ -51,7 +54,7 @@ Future<void> markPrayer(
         if (choice == null || !context.mounted) return;
         kaza = choice;
     }
-    await ref
+    log = await ref
         .read(prayerNotifierProvider.notifier)
         .logPrayer(date: date, prayer: prayer, kaza: kaza);
   } catch (error) {
@@ -64,7 +67,7 @@ Future<void> markPrayer(
   }
 
   HapticFeedback.mediumImpact();
-  await onMarked?.call(kaza);
+  await onMarked?.call(log.kaza);
   if (!context.mounted) return;
 
   // Captured before leaving: this screen's ref is gone once home is shown,
@@ -72,11 +75,21 @@ Future<void> markPrayer(
   final container = ProviderScope.containerOf(context, listen: false);
   final messenger = ScaffoldMessenger.of(context);
   context.go('/home');
+  final how = log.kaza ? 'as kaza' : 'as prayed';
+  if (!log.created) {
+    messenger
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(
+        content: Text('${_label(prayer)} was already marked $how'),
+        duration: const Duration(seconds: 5),
+        persist: false,
+      ));
+    return;
+  }
   messenger
     ..hideCurrentSnackBar()
     ..showSnackBar(SnackBar(
-      content:
-          Text('${_label(prayer)} marked ${kaza ? 'as kaza' : 'as prayed'}'),
+      content: Text('${_label(prayer)} marked $how'),
       duration: const Duration(seconds: 5),
       persist: false,
       action: SnackBarAction(

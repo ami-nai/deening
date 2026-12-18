@@ -52,10 +52,7 @@ class MonthMarks {
     }
     final order = date.compareTo(today);
     if (order > 0) return PrayerMark.notYet;
-    final current = status?.currentPrayer;
-    if (order == 0 &&
-        current != null &&
-        prayerOrder.indexOf(prayer) > prayerOrder.indexOf(current)) {
+    if (order == 0 && !(status?.hasStarted(prayer) ?? true)) {
       return PrayerMark.notYet;
     }
     return PrayerMark.missed;

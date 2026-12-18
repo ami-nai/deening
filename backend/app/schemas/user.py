@@ -43,6 +43,7 @@ class LocationResponse(BaseModel):
     # What the region would use, so "for your region" can name it.
     region_method: str = DEFAULT_METHOD
     region_madhab: str = DEFAULT_MADHAB
+    setup_complete: bool = False
 
 
 class CalculationRequest(BaseModel):
@@ -63,3 +64,10 @@ class CalculationRequest(BaseModel):
         if v is not None and v not in MADHABS:
             raise ValueError("Unknown madhab")
         return v
+
+
+class SetupRequest(CalculationRequest):
+    """Finishes first-run setup. The method may follow the region (None), but
+    the Asr madhab must be chosen: it is the person's, not their region's."""
+
+    madhab: str

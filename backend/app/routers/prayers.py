@@ -30,12 +30,12 @@ async def log(
     db: AsyncSession = Depends(get_db),
 ):
     try:
-        log_row = await log_prayer(
+        log_row, created = await log_prayer(
             current_user, body.date, body.prayer, db, kaza=body.kaza
         )
     except PrayerLogError as error:
         raise HTTPException(status_code=400, detail=str(error)) from error
-    return PrayerLogResponse.from_model(log_row)
+    return PrayerLogResponse.from_model(log_row, created=created)
 
 
 @router.post("/unlog", status_code=204)
@@ -44,7 +44,10 @@ async def unlog(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    await unlog_prayer(current_user, body.date, body.prayer, db)
+    try:
+        await unlog_prayer(current_user, body.date, body.prayer, db)
+    except PrayerLogError as error:
+        raise HTTPException(status_code=400, detail=str(error)) from error
 
 
 @router.get("/month", response_model=list[MonthResponseItem])

@@ -166,7 +166,7 @@ class _DaySheetState extends ConsumerState<DaySheet> {
     final days = DateTime.parse(status.activeDay)
         .difference(DateTime.parse(from))
         .inDays;
-    return 'Only the last $days days can be changed.';
+    return 'Only today and the $days days before it can be changed.';
   }
 }
 

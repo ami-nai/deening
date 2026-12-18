@@ -6,16 +6,24 @@ import 'package:intl/intl.dart';
 import '../../../../shared/theme/app_fonts.dart';
 import '../../../../shared/theme/prayer_screen_theme.dart';
 
-const _order = ['fazr', 'zuhr', 'asr', 'maghrib', 'isha'];
-
 String _label(String prayer) =>
     PrayerScreenTheme.byPrayer[prayer]?.label ?? prayer;
 
 /// What [HomeToday] says under the prayer name, and what tapping it does.
-enum HomeTodayState { loading, failed, noLocation, unmarked, marked }
+enum HomeTodayState {
+  loading,
+  failed,
+  noLocation,
+
+  /// Between sunrise and Zuhr: no prayer is due.
+  morning,
+  unmarked,
+  marked,
+}
 
 /// Top of home: the time and date, the current prayer's name set large, and
-/// one line saying where the user stands with it.
+/// one line saying where the user stands with it. The time left is counted
+/// down inside the sun's path (`ArcCountdown`).
 class HomeToday extends StatelessWidget {
   final HomeTodayState state;
   final String? prayer;
@@ -49,11 +57,9 @@ class HomeToday extends StatelessWidget {
           'Set your location to follow prayer times',
           true
         ),
+      HomeTodayState.morning => ('No prayer is due now', false),
       HomeTodayState.unmarked => ('Not marked yet', true),
-      HomeTodayState.marked => (
-          'Prayed. Next is ${_label(_next(prayer!))}',
-          true
-        ),
+      HomeTodayState.marked => ('Marked as prayed', true),
     };
 
     return Column(
@@ -69,18 +75,22 @@ class HomeToday extends StatelessWidget {
             children: [
               AnimatedSwitcher(
                 duration: const Duration(milliseconds: 500),
-                child: Text(
-                  name ?? 'As-salamu alaykum',
+                // Shrinks to fit a narrow screen rather than lose the end.
+                child: FittedBox(
                   key: ValueKey(name),
-                  maxLines: 1,
-                  overflow: TextOverflow.fade,
-                  softWrap: false,
-                  style: TextStyle(
-                    fontFamily: AppFonts.display,
-                    fontSize: name == null ? nameSize * 0.5 : nameSize,
-                    height: name == null ? 2.1 : 1.05,
-                    letterSpacing: name == null ? 0 : -0.5,
-                    color: ink,
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    name ?? 'As-salamu alaykum',
+                    maxLines: 1,
+                    softWrap: false,
+                    style: TextStyle(
+                      fontFamily: AppFonts.display,
+                      fontSize: name == null ? nameSize * 0.5 : nameSize,
+                      height: name == null ? 2.1 : 1.05,
+                      letterSpacing: name == null ? 0 : -0.5,
+                      color: ink,
+                    ),
                   ),
                 ),
               ),
@@ -112,11 +122,6 @@ class HomeToday extends StatelessWidget {
         ),
       ],
     );
-  }
-
-  static String _next(String prayer) {
-    final i = _order.indexOf(prayer);
-    return _order[(i + 1) % _order.length];
   }
 }
 

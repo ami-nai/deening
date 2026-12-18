@@ -17,6 +17,13 @@ const prayerPathDegrees = <String, double>{
   'isha': 196,
 };
 
+/// Where the sun rests between sunrise and Zuhr: risen, low in the east.
+const _morningDegrees = 20.0;
+
+/// Where the sun rests in each phase of the day.
+double? _sunDegreesFor(String? phase) =>
+    phase == 'morning' ? _morningDegrees : prayerPathDegrees[phase];
+
 const _prayerOrder = ['fazr', 'zuhr', 'asr', 'maghrib', 'isha'];
 
 /// Where the path starts and ends, a little beyond Fajr and Isha.
@@ -47,8 +54,9 @@ class DayArcGeometry {
 }
 
 /// The day drawn as the sun's path over the horizon, with the five prayers
-/// on it. The sun rests at the current prayer; on first show it travels
-/// there from before dawn. Tapping a prayer opens its screen.
+/// on it. The sun rests at the current prayer, or low in the east between
+/// sunrise and Zuhr; on first show it travels there from before dawn.
+/// Tapping a prayer opens its screen.
 class DayArc extends StatefulWidget {
   final DayArcGeometry geometry;
   final SkyPalette palette;
@@ -56,7 +64,10 @@ class DayArc extends StatefulWidget {
 
   /// Prayed after their time: drawn as faded marks.
   final List<String> kaza;
-  final String? currentPrayer;
+
+  /// Where the day is: a prayer, `'morning'`, or null to hide the sun
+  /// (`PrayerStatusEntity.phase`).
+  final String? phase;
   final ValueChanged<String> onOpenPrayer;
 
   const DayArc({
@@ -65,7 +76,7 @@ class DayArc extends StatefulWidget {
     required this.palette,
     required this.prayed,
     this.kaza = const [],
-    required this.currentPrayer,
+    required this.phase,
     required this.onOpenPrayer,
   });
 
@@ -90,20 +101,20 @@ class _DayArcState extends State<DayArc> with SingleTickerProviderStateMixin {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) _travelTo(widget.currentPrayer);
+      if (mounted) _travelTo(widget.phase);
     });
   }
 
   @override
   void didUpdateWidget(DayArc oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.currentPrayer != widget.currentPrayer) {
-      _travelTo(widget.currentPrayer);
+    if (oldWidget.phase != widget.phase) {
+      _travelTo(widget.phase);
     }
   }
 
-  void _travelTo(String? prayer) {
-    final target = prayerPathDegrees[prayer];
+  void _travelTo(String? phase) {
+    final target = _sunDegreesFor(phase);
     if (target == null) return;
     // A new day starts the sun again from before dawn.
     _from = target < _sunDegrees ? _pathStart : _sunDegrees;
@@ -123,9 +134,9 @@ class _DayArcState extends State<DayArc> with SingleTickerProviderStateMixin {
 
   @override
   Widget build(BuildContext context) {
-    final current = widget.currentPrayer;
-    final currentIndex = current == null ? -1 : _prayerOrder.indexOf(current);
-    final sunVisible = prayerPathDegrees.containsKey(current);
+    final phase = widget.phase;
+    final sunAt = _sunDegreesFor(phase);
+    final sunVisible = sunAt != null;
 
     return Stack(
       clipBehavior: Clip.none,
@@ -141,11 +152,11 @@ class _DayArcState extends State<DayArc> with SingleTickerProviderStateMixin {
             ),
           ),
         ),
-        for (var i = 0; i < _prayerOrder.length; i++)
+        for (final prayer in _prayerOrder)
           ..._marker(
-            _prayerOrder[i],
-            isCurrent: i == currentIndex,
-            isAhead: currentIndex >= 0 && i > currentIndex,
+            prayer,
+            isCurrent: prayer == phase,
+            isAhead: sunAt != null && prayerPathDegrees[prayer]! > sunAt,
           ),
       ],
     );

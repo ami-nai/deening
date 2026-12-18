@@ -49,7 +49,7 @@ class ErrorInterceptor extends Interceptor {
     switch (statusCode) {
       case 400:
         // The backend explains a refused request in `detail`, written for
-        // people (e.g. "Only the last 3 days can be marked.").
+        // people (e.g. "Only today and the 3 days before it can be changed.").
         final data = response?.data;
         final detail = data is Map ? data['detail'] : null;
         return ValidationException(

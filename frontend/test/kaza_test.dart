@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -14,6 +16,7 @@ import 'package:frontend/features/stats/domain/repositories/stats_repository.dar
 import 'package:frontend/features/stats/ui/month_marks.dart';
 import 'package:frontend/features/stats/ui/providers/stats_provider.dart';
 import 'package:frontend/features/stats/ui/screens/stats_screen.dart';
+import 'package:frontend/features/stats/ui/widgets/day_sheet.dart';
 import 'prayer_provider_test.dart' show FakePrayerRepository;
 
 /// Saturday 12 December 2026, during Asr. The last three days can be marked.
@@ -70,6 +73,17 @@ class DetailRepository extends FakePrayerRepository {
     );
     return super.logPrayer(date: date, prayer: prayer, kaza: kaza);
   }
+}
+
+/// December arrives at once; November waits until the test completes it.
+class SlowMonthRepository extends DetailRepository {
+  final november = Completer<Either<Failure, MonthDetailEntity>>();
+
+  @override
+  Future<Either<Failure, MonthDetailEntity>> getMonthDetail({
+    required String month,
+  }) =>
+      month == '2026-11' ? november.future : super.getMonthDetail(month: month);
 }
 
 class FakeStats implements StatsRepository {
@@ -198,6 +212,39 @@ void main() {
     expect(next.onPressed, isNull);
   });
 
+  testWidgets('a month that is loading never shows as missed', (tester) async {
+    final repo = SlowMonthRepository();
+    await pumpStats(tester, repo);
+    expect(find.bySemanticsLabel(RegExp(r'\b3 December: 5 on time')),
+        findsOneWidget);
+
+    await tester.tap(find.byTooltip('Previous month'));
+    await tester.pump();
+    // November is on its way: December's marks stay, for December's days,
+    // and the grid can't be tapped.
+    expect(find.text('November'), findsOneWidget);
+    expect(find.bySemanticsLabel(RegExp(r'\b3 December: 5 on time')),
+        findsOneWidget);
+    expect(find.bySemanticsLabel(RegExp(r'November: 0 on time')), findsNothing);
+    await tester.tap(find.text('12').first, warnIfMissed: false);
+    await tester.pump();
+    expect(find.byType(DaySheet), findsNothing);
+
+    repo.november.complete(const Right(MonthDetailEntity(days: {
+      '2026-11-05': {
+        'fazr': true,
+        'zuhr': true,
+        'asr': false,
+        'maghrib': false,
+        'isha': false,
+      },
+    })));
+    await tester.pumpAndSettle();
+    expect(find.bySemanticsLabel(RegExp(r'\b5 November: 2 on time')),
+        findsOneWidget);
+    expect(find.bySemanticsLabel(RegExp(r'December')), findsNothing);
+  });
+
   testWidgets('a day in the window can be marked as kaza from stats',
       (tester) async {
     final repo = DetailRepository();
@@ -232,7 +279,8 @@ void main() {
     await tester.tap(find.bySemanticsLabel(RegExp(r'^Thursday 3 December')));
     await tester.pumpAndSettle();
     semantics.dispose();
-    expect(find.text('Only the last 3 days can be changed.'), findsOneWidget);
+    expect(find.text('Only today and the 3 days before it can be changed.'),
+        findsOneWidget);
     expect(find.text('Mark'), findsNothing);
     expect(find.text('Unmark'), findsNothing);
   });

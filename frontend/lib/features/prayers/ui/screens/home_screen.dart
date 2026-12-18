@@ -6,9 +6,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../auth/ui/providers/auth_provider.dart';
+import '../../../../shared/theme/prayer_screen_theme.dart';
 import '../../../../shared/theme/sky_theme.dart';
 import '../../../stats/ui/providers/stats_provider.dart';
+import '../../domain/entities/prayer_status_entity.dart';
 import '../providers/prayer_provider.dart';
+import '../widgets/countdown.dart';
 import '../widgets/day_arc.dart';
 import '../widgets/home_header.dart';
 import '../widgets/home_today.dart';
@@ -79,7 +82,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     final streak = ref.watch(statsNotifierProvider).valueOrNull?.currentStreak;
 
     final current = status?.currentPrayer;
-    final palette = SkyTheme.forPrayer(current);
+    final phase = status?.phase;
+    final palette = SkyTheme.forPrayer(phase);
 
     final HomeTodayState todayState;
     VoidCallback? onTodayTap;
@@ -89,6 +93,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       if (statusAsync.hasError) {
         onTodayTap = () => ref.invalidate(prayerStatusProvider);
       }
+    } else if (phase == morningPhase) {
+      todayState = HomeTodayState.morning;
     } else if (current == null) {
       todayState = HomeTodayState.noLocation;
       onTodayTap = () => context.push('/location');
@@ -98,6 +104,19 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
           : HomeTodayState.unmarked;
       onTodayTap = () => context.push('/$current');
     }
+
+    // Inside the sun's path: the time left to pray the current prayer, or
+    // once it's marked (and in the morning), the time until the next one.
+    final nextName = PrayerScreenTheme.byPrayer[status?.nextPrayer]?.label;
+    final (DateTime? countdownTo, String countdownCaption) =
+        switch (todayState) {
+      HomeTodayState.unmarked => (status?.currentPrayerEndsAt, 'left to pray'),
+      HomeTodayState.marked || HomeTodayState.morning when nextName != null => (
+          status?.nextPrayerAt,
+          'until $nextName'
+        ),
+      _ => (null, ''),
+    };
 
     final padding = MediaQuery.paddingOf(context);
 
@@ -167,7 +186,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                       palette: sky,
                       prayed: status?.actionablePrayers ?? const {},
                       kaza: status?.kazaPrayers ?? const [],
-                      currentPrayer: current,
+                      phase: phase,
                       onOpenPrayer: (prayer) => context.push('/$prayer'),
                     ),
                   ),
@@ -190,6 +209,31 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                       width: width,
                       ink: sky.skyInk,
                       onTap: onTodayTap,
+                    ),
+                  ),
+                  // Centred in the dome under the path: clear of the sun at
+                  // Zuhr above and of Maghrib's label at the horizon below.
+                  Positioned(
+                    left: width / 2 - radius * 0.75,
+                    width: radius * 1.5,
+                    top: horizonY - radius * 0.5 - 50,
+                    height: 100,
+                    child: IgnorePointer(
+                      child: Center(
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: ArcCountdown(
+                            until: countdownTo,
+                            caption: countdownCaption,
+                            ink: sky.skyInk,
+                            size: (radius * 0.28).clamp(28.0, 44.0),
+                            // The prayer just changed: fetch it now rather
+                            // than at the next minute's refresh.
+                            onTimeUp: () =>
+                                ref.invalidate(prayerStatusProvider),
+                          ),
+                        ),
+                      ),
                     ),
                   ),
                   Positioned(

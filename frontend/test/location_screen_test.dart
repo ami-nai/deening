@@ -25,6 +25,13 @@ class ScreenLocationManager extends LocationManager {
   String? method;
   String? madhab;
   final calculations = <(String?, String?)>[];
+
+  /// False until a location is saved.
+  bool located = true;
+  bool setupComplete = false;
+  Object? setupError;
+  final setups = <(String?, String)>[];
+  void Function()? onSetup;
   Map<String, dynamic> city = {
     'name': 'Dhaka, Bangladesh',
     'latitude': 23.8,
@@ -42,8 +49,9 @@ class ScreenLocationManager extends LocationManager {
   Future<Map<String, dynamic>> load() async {
     if (failLoad) throw StateError('Offline');
     return {
-      ...city,
-      'manual': manual,
+      ...located ? city : {'timezone': 'UTC'},
+      'manual': located && manual,
+      'setup_complete': setupComplete,
       'method': method ?? 'karachi',
       'madhab': madhab ?? 'hanafi',
       'method_is_auto': method == null,
@@ -66,12 +74,24 @@ class ScreenLocationManager extends LocationManager {
   @override
   Future<void> selectCity(Map<String, dynamic> value) async {
     manual = true;
+    located = true;
+  }
+
+  @override
+  Future<void> completeSetup({String? method, required String madhab}) async {
+    if (setupError != null) throw setupError!;
+    setups.add((method, madhab));
+    this.method = method;
+    this.madhab = madhab;
+    setupComplete = true;
+    onSetup?.call();
   }
 
   @override
   Future<bool> refresh({bool force = false}) async {
     if (failRefresh) throw StateError('GPS denied');
     manual = false;
+    located = true;
     return true;
   }
 }

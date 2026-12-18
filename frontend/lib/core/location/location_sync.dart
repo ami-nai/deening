@@ -104,6 +104,14 @@ class LocationManager {
         options: Options(extra: {'sessionVersion': storage.sessionVersion}));
   }
 
+  /// Finishes first-run setup with the chosen method (null follows the
+  /// region) and Asr madhab. The location must already be saved.
+  Future<void> completeSetup({String? method, required String madhab}) async {
+    await dio.post(ApiConstants.userSetup,
+        data: {'method': method, 'madhab': madhab},
+        options: Options(extra: {'sessionVersion': storage.sessionVersion}));
+  }
+
   /// False means no server update. Explicit refresh throws on failure so the UI
   /// can explain that the saved location remains in use.
   Future<bool> refresh({bool force = false}) {

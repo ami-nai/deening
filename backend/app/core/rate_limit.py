@@ -28,10 +28,19 @@ LOGIN_PER_IP = Limit(30, 15 * 60)
 REGISTER_PER_IP = Limit(10, 60 * 60)
 RECOVER_PER_IP = Limit(10, 60 * 60)
 RESET_PER_IP = Limit(30, 15 * 60)
-# Per account: failed logins and wrong recovery codes; recovery emails sent.
-LOGIN_FAILURES_PER_ACCOUNT = Limit(10, 15 * 60)
-RECOVER_PER_EMAIL = Limit(3, 15 * 60)
-RESET_FAILURES_PER_EMAIL = Limit(5, 15 * 60)
+# Per account, counted twice: from one address, and from everywhere. The
+# first stops a single attacker without locking the owner out on their own
+# network; the second, looser, caps guessing spread over many addresses.
+# Failed logins:
+LOGIN_FAILURES_PER_ACCOUNT_IP = Limit(10, 15 * 60)
+LOGIN_FAILURES_PER_ACCOUNT = Limit(50, 15 * 60)
+# Recovery emails sent:
+RECOVER_PER_EMAIL_IP = Limit(3, 15 * 60)
+RECOVER_PER_EMAIL = Limit(10, 60 * 60)
+# Wrong recovery codes. 10 guesses per 15 minutes, the life of a code, keeps
+# a 6-digit code out of reach.
+RESET_FAILURES_PER_EMAIL_IP = Limit(5, 15 * 60)
+RESET_FAILURES_PER_EMAIL = Limit(10, 15 * 60)
 
 
 class RateLimiter:
@@ -72,6 +81,20 @@ class RateLimiter:
         """Check, then count this attempt."""
         self.check(key, limit)
         self.record(key, limit)
+
+    def check_all(self, limits: list[tuple[str, Limit]]) -> None:
+        for key, limit in limits:
+            self.check(key, limit)
+
+    def record_all(self, limits: list[tuple[str, Limit]]) -> None:
+        for key, limit in limits:
+            self.record(key, limit)
+
+    def hit_all(self, limits: list[tuple[str, Limit]]) -> None:
+        """Check every limit, then count this attempt against each, so a
+        refused attempt counts against none."""
+        self.check_all(limits)
+        self.record_all(limits)
 
     def reset(self) -> None:
         self._hits.clear()

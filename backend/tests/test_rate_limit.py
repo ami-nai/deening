@@ -76,23 +76,51 @@ class AuthRateLimitTests(unittest.IsolatedAsyncioTestCase):
         self.session.close()
         self.engine.dispose()
 
-    def client(self):
-        return AsyncClient(transport=ASGITransport(app=app), base_url='http://test')
+    def client(self, ip='10.0.0.1'):
+        return AsyncClient(transport=ASGITransport(app=app, client=(ip, 1234)),
+                           base_url='http://test')
 
-    async def test_failed_logins_lock_the_account_but_not_others(self):
-        async with self.client() as client:
+    async def login(self, ip, username='limited', password='wrong'):
+        async with self.client(ip) as client:
+            return await client.post('/api/v1/auth/login', json={
+                'username': username, 'password': password})
+
+    async def test_failed_logins_lock_that_address_out_of_the_account(self):
+        for _ in range(10):
+            self.assertEqual((await self.login('10.0.0.1')).status_code, 401)
+        # The correct password is refused too, from that address.
+        response = await self.login('10.0.0.1', password='correct-password')
+        self.assertEqual(response.status_code, 429)
+        self.assertIn('Retry-After', response.headers)
+        # Other accounts are unaffected.
+        self.assertEqual((await self.login('10.0.0.1', 'someone_else')).status_code, 401)
+
+    async def test_an_attacker_cannot_lock_the_owner_out(self):
+        for _ in range(10):
+            await self.login('10.0.0.66')
+        response = await self.login('10.0.0.1', password='correct-password')
+        self.assertEqual(response.status_code, 200)
+
+    async def test_guessing_from_many_addresses_is_capped(self):
+        for attacker in range(5):
             for _ in range(10):
-                response = await client.post('/api/v1/auth/login', json={
-                    'username': 'LIMITED', 'password': 'wrong'})
-                self.assertEqual(response.status_code, 401)
-            # Correct password is refused too while the account is locked.
-            response = await client.post('/api/v1/auth/login', json={
-                'username': 'limited', 'password': 'correct-password'})
-            self.assertEqual(response.status_code, 429)
-            self.assertIn('Retry-After', response.headers)
-            response = await client.post('/api/v1/auth/login', json={
-                'username': 'someone_else', 'password': 'wrong'})
-            self.assertEqual(response.status_code, 401)
+                await self.login(f'10.0.1.{attacker}')
+        response = await self.login('10.0.0.1', password='correct-password')
+        self.assertEqual(response.status_code, 429)
+
+    async def test_username_and_email_share_the_accounts_count(self):
+        for _ in range(5):
+            await self.login('10.0.0.1', 'limited')
+            await self.login('10.0.0.1', 'LIMITED@example.com')
+        response = await self.login('10.0.0.1', password='correct-password')
+        self.assertEqual(response.status_code, 429)
+
+    async def test_usernames_differing_in_case_are_counted_apart(self):
+        # Usernames are case-sensitive, so "LIMITED" is not this account.
+        for _ in range(10):
+            await self.login('10.0.0.1', 'LIMITED')
+        response = await self.login('10.0.0.1', password='correct-password')
+        self.assertEqual(response.status_code, 200)
 
     async def test_successful_logins_do_not_count_against_the_account(self):
         async with self.client() as client:
@@ -101,24 +129,55 @@ class AuthRateLimitTests(unittest.IsolatedAsyncioTestCase):
                     'username': 'limited', 'password': 'correct-password'})
                 self.assertEqual(response.status_code, 200)
 
-    async def test_wrong_recovery_codes_are_limited(self):
+    async def reset(self, ip, code):
+        async with self.client(ip) as client:
+            return await client.post('/api/v1/auth/reset', json={
+                'email': 'limited@example.com', 'new_password': 'new-password', 'code': code})
+
+    async def recover(self, ip, email='limited@example.com'):
+        async with self.client(ip) as client:
+            return await client.post('/api/v1/auth/recover', json={'email': email})
+
+    def give_code(self):
         self.user.recovery_code = '123456'
         self.user.recovery_code_expires_at = datetime.now(timezone.utc) + timedelta(minutes=5)
         self.session.commit()
-        body = {'email': 'limited@example.com', 'new_password': 'new-password'}
-        async with self.client() as client:
+
+    async def test_wrong_recovery_codes_lock_that_address(self):
+        self.give_code()
+        for guess in range(5):
+            self.assertEqual((await self.reset('10.0.0.66', f'00000{guess}')).status_code, 400)
+        self.assertEqual((await self.reset('10.0.0.66', '123456')).status_code, 429)
+        # The owner, elsewhere, can still use the code.
+        self.assertEqual((await self.reset('10.0.0.1', '123456')).status_code, 200)
+
+    async def test_wrong_recovery_codes_are_capped_across_addresses(self):
+        self.give_code()
+        for attacker in range(2):
             for guess in range(5):
-                response = await client.post('/api/v1/auth/reset', json={**body, 'code': f'00000{guess}'})
-                self.assertEqual(response.status_code, 400)
-            response = await client.post('/api/v1/auth/reset', json={**body, 'code': '123456'})
-            self.assertEqual(response.status_code, 429)
+                await self.reset(f'10.0.1.{attacker}', f'00000{guess}')
+        self.assertEqual((await self.reset('10.0.0.1', '123456')).status_code, 429)
 
     async def test_recovery_emails_are_limited_per_address(self):
         with patch('app.services.auth_service.send_recovery_email', new_callable=AsyncMock) as send:
-            async with self.client() as client:
+            for _ in range(3):
+                self.assertEqual((await self.recover('10.0.0.66')).status_code, 200)
+            self.assertEqual((await self.recover('10.0.0.66', 'LIMITED@example.com')).status_code, 429)
+            # Someone else's requests don't stop the owner asking.
+            self.assertEqual((await self.recover('10.0.0.1')).status_code, 200)
+        self.assertEqual(send.await_count, 4)
+
+    async def test_recovery_emails_are_capped_across_addresses(self):
+        with patch('app.services.auth_service.send_recovery_email', new_callable=AsyncMock):
+            for attacker in range(4):
                 for _ in range(3):
-                    response = await client.post('/api/v1/auth/recover', json={'email': 'limited@example.com'})
-                    self.assertEqual(response.status_code, 200)
-                response = await client.post('/api/v1/auth/recover', json={'email': 'LIMITED@example.com'})
-                self.assertEqual(response.status_code, 429)
-        self.assertEqual(send.await_count, 3)
+                    await self.recover(f'10.0.1.{attacker}')
+            self.assertEqual((await self.recover('10.0.0.1')).status_code, 429)
+
+    async def test_a_new_request_resends_a_code_still_valid(self):
+        with patch('app.services.auth_service.send_recovery_email', new_callable=AsyncMock) as send:
+            await self.recover('10.0.0.1')
+            await self.recover('10.0.0.66')
+        first, second = (call.args[1] for call in send.await_args_list)
+        self.assertEqual(first, second)
+        self.assertEqual((await self.reset('10.0.0.1', first)).status_code, 200)

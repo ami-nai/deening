@@ -33,6 +33,10 @@ class User(Base):
     # user's region (prayer_times.regional_calculation).
     calc_method: Mapped[str | None] = mapped_column(String(32), nullable=True)
     madhab: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    # When first-run setup (location, method, Asr) was finished; None until then.
+    setup_completed_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         default=lambda: datetime.now(timezone.utc),

@@ -11,6 +11,8 @@ import '../../shared/theme/prayer_colors.dart';
 import '../../shared/theme/prayer_screen_theme.dart';
 import '../../shared/theme/sky_theme.dart';
 import 'calculation_methods.dart';
+import 'choice_row.dart';
+import 'city_search.dart';
 import 'location_sync.dart';
 
 /// Where prayer times are calculated for: the place in use with today's
@@ -23,18 +25,14 @@ class LocationScreen extends ConsumerStatefulWidget {
 }
 
 class _LocationScreenState extends ConsumerState<LocationScreen> {
-  final _query = TextEditingController();
-  final _queryFocus = FocusNode();
   final _scroll = ScrollController();
   Map<String, dynamic>? _saved;
-  List<Map<String, dynamic>> _cities = [];
   bool _loading = true;
   bool _busy = false;
   bool _success = false;
   bool _searchOpen = false;
   String? _operation;
   String? _message;
-  String? _searchMessage;
 
   @override
   void initState() {
@@ -44,8 +42,6 @@ class _LocationScreenState extends ConsumerState<LocationScreen> {
 
   @override
   void dispose() {
-    _query.dispose();
-    _queryFocus.dispose();
     _scroll.dispose();
     super.dispose();
   }
@@ -72,50 +68,7 @@ class _LocationScreenState extends ConsumerState<LocationScreen> {
     }
   }
 
-  void _openSearch() {
-    setState(() => _searchOpen = !_searchOpen);
-    if (_searchOpen) _queryFocus.requestFocus();
-  }
-
-  Future<void> _search() async {
-    if (_busy || _loading) return;
-    if (_query.text.trim().length < 3) {
-      setState(() => _searchMessage = 'Enter at least three letters.');
-      return;
-    }
-    FocusScope.of(context).unfocus();
-    setState(() {
-      _busy = true;
-      _operation = 'search';
-      _searchMessage = null;
-      _cities = [];
-    });
-    try {
-      final cities =
-          await ref.read(locationManagerProvider).search(_query.text);
-      if (mounted) {
-        setState(() {
-          _cities = cities;
-          if (cities.isEmpty) {
-            _searchMessage =
-                'No matches. Try a nearby city, or add the country.';
-          }
-        });
-      }
-    } catch (_) {
-      if (mounted) {
-        setState(() =>
-            _searchMessage = 'City search is unavailable. Try again shortly.');
-      }
-    } finally {
-      if (mounted) {
-        setState(() {
-          _busy = false;
-          _operation = null;
-        });
-      }
-    }
-  }
+  void _openSearch() => setState(() => _searchOpen = !_searchOpen);
 
   Future<void> _chooseCity(Map<String, dynamic> city) async {
     final confirmed = await showModalBottomSheet<bool>(
@@ -141,7 +94,7 @@ class _LocationScreenState extends ConsumerState<LocationScreen> {
               ),
               const SizedBox(height: 2),
               Text(
-                _zoneLabel(city['timezone'] as String),
+                zoneLabel(city['timezone'] as String),
                 style: const TextStyle(
                   fontFamily: AppFonts.text,
                   fontSize: 14,
@@ -217,9 +170,6 @@ class _LocationScreenState extends ConsumerState<LocationScreen> {
       ref.invalidate(statsNotifierProvider);
       setState(() {
         _saved = saved;
-        _cities = [];
-        _query.clear();
-        _searchMessage = null;
         _searchOpen = false;
         _success = true;
         _message = city == null
@@ -281,14 +231,12 @@ class _LocationScreenState extends ConsumerState<LocationScreen> {
   }
 
   Future<void> _chooseAsr() async {
-    final region = asrById(_saved?['region_madhab'] as String?);
+    // The Asr a person follows is theirs, so there is no regional option.
     final choice = await _pickOption(
       title: 'Asr time',
       intro: 'Schools differ only on when Asr begins. '
-          'Choose the one your mosque follows.',
-      regionDetail: region == null
-          ? 'Changes if you move.'
-          : 'Uses ${region.name} here, and changes if you move.',
+          'Choose the one you follow.',
+      regionDetail: null,
       options: [
         for (final option in asrOptions)
           (option.id, option.name, option.detail),
@@ -300,17 +248,16 @@ class _LocationScreenState extends ConsumerState<LocationScreen> {
       method: _chosenMethod,
       madhab: choice.id,
       changed: 'madhab',
-      message: choice.id == null
-          ? 'Asr now follows your region.'
-          : 'Asr changed to ${asrById(choice.id)!.name}.',
+      message: 'Asr changed to ${asrById(choice.id)!.name}.',
     );
   }
 
-  /// A sheet of choices with "For your region" first. Null when dismissed.
+  /// A sheet of choices, with "For your region" first when [regionDetail] is
+  /// given. Null when dismissed.
   Future<_Choice?> _pickOption({
     required String title,
     required String intro,
-    required String regionDetail,
+    required String? regionDetail,
     required List<(String, String, String)> options,
     required String? selected,
   }) {
@@ -343,18 +290,20 @@ class _LocationScreenState extends ConsumerState<LocationScreen> {
               padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
               child: Text(intro, style: _lineStyle),
             ),
-            _OptionRow(
-              name: 'For your region',
-              detail: regionDetail,
-              selected: selected == null,
-              onTap: () => Navigator.pop(context, const _Choice(null)),
-            ),
-            const Padding(
-              padding: EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-              child: Divider(height: 1, color: AppColors.cardBorder),
-            ),
+            if (regionDetail != null) ...[
+              ChoiceRow(
+                name: 'For your region',
+                detail: regionDetail,
+                selected: selected == null,
+                onTap: () => Navigator.pop(context, const _Choice(null)),
+              ),
+              const Padding(
+                padding: EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+                child: Divider(height: 1, color: AppColors.cardBorder),
+              ),
+            ],
             for (final (id, name, detail) in options)
-              _OptionRow(
+              ChoiceRow(
                 name: name,
                 detail: detail,
                 selected: selected == id,
@@ -437,7 +386,7 @@ class _LocationScreenState extends ConsumerState<LocationScreen> {
   @override
   Widget build(BuildContext context) {
     final status = ref.watch(prayerStatusProvider).valueOrNull;
-    final sky = SkyTheme.forPrayer(status?.currentPrayer);
+    final sky = SkyTheme.forPrayer(status?.phase);
     final wash = Color.lerp(
       Color.lerp(sky.top, sky.horizon, 0.5),
       Colors.white,
@@ -620,7 +569,7 @@ class _LocationScreenState extends ConsumerState<LocationScreen> {
           Text(
             timezone == null
                 ? 'Today.'
-                : 'Today in ${_zoneLabel(timezone)} time.',
+                : 'Today in ${zoneLabel(timezone)} time.',
             style: const TextStyle(
               fontFamily: AppFonts.text,
               fontSize: 12.5,
@@ -651,7 +600,7 @@ class _LocationScreenState extends ConsumerState<LocationScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          _ModeRow(
+          ModeRow(
             title: 'Automatic',
             detail: finding
                 ? 'Finding your location…'
@@ -670,7 +619,7 @@ class _LocationScreenState extends ConsumerState<LocationScreen> {
                 : null,
           ),
           Container(height: 1, color: AppColors.cardBorder),
-          _ModeRow(
+          ModeRow(
             title: 'A city I choose',
             detail: manual
                 ? 'Search to change the city.'
@@ -734,92 +683,13 @@ class _LocationScreenState extends ConsumerState<LocationScreen> {
   }
 
   Widget _searchPanel(bool enabled) {
-    final searching = _operation == 'search';
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          TextField(
-            controller: _query,
-            focusNode: _queryFocus,
-            enabled: enabled,
-            maxLength: 100,
-            textInputAction: TextInputAction.search,
-            onSubmitted: (_) => _search(),
-            onChanged: (_) => setState(() {
-              _cities = [];
-              _searchMessage = null;
-            }),
-            style: const TextStyle(
-              fontFamily: AppFonts.text,
-              fontSize: 15,
-              color: AppColors.ink,
-            ),
-            decoration: InputDecoration(
-              hintText: 'City, e.g. Dhaka',
-              counterText: '',
-              prefixIcon: const Icon(Icons.search_rounded),
-              suffixIcon: searching
-                  ? const Padding(
-                      padding: EdgeInsets.all(14),
-                      child: SizedBox(
-                        width: 18,
-                        height: 18,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 2,
-                          color: AppColors.ink,
-                        ),
-                      ),
-                    )
-                  : IconButton(
-                      onPressed: enabled ? _search : null,
-                      icon: const Icon(Icons.arrow_forward_rounded),
-                      color: AppColors.ink,
-                      tooltip: 'Search cities',
-                    ),
-              filled: true,
-              fillColor: AppColors.canvas,
-              contentPadding: const EdgeInsets.symmetric(vertical: 14),
-              border: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(14),
-                borderSide: BorderSide.none,
-              ),
-              enabledBorder: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(14),
-                borderSide: BorderSide.none,
-              ),
-              disabledBorder: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(14),
-                borderSide: BorderSide.none,
-              ),
-              focusedBorder: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(14),
-                borderSide: const BorderSide(color: AppColors.ink, width: 1.2),
-              ),
-            ),
-          ),
-          if (_searchMessage != null)
-            Padding(
-              padding: const EdgeInsets.only(top: 12, left: 4),
-              child: Semantics(
-                liveRegion: true,
-                child: Text(_searchMessage!, style: _lineStyle),
-              ),
-            ),
-          if (_cities.isNotEmpty) const SizedBox(height: 6),
-          for (final city in _cities)
-            _CityRow(
-              name: city['name'] as String,
-              zone: _zoneLabel(city['timezone'] as String),
-              onTap: enabled ? () => _chooseCity(city) : null,
-            ),
-          if (_operation == 'city')
-            const Padding(
-              padding: EdgeInsets.only(top: 12),
-              child: Text('Saving city…', style: _lineStyle),
-            ),
-        ],
+      child: CitySearch(
+        enabled: enabled,
+        autofocus: true,
+        onChoose: _chooseCity,
+        status: _operation == 'city' ? 'Saving city…' : null,
       ),
     );
   }
@@ -839,10 +709,6 @@ const _lineStyle = TextStyle(
   color: AppColors.inkSubtle,
   height: 1.35,
 );
-
-/// "Asia/Dhaka" reads as "Asia/Dhaka"; "America/New_York" as
-/// "America/New York".
-String _zoneLabel(String zone) => zone.replaceAll('_', ' ');
 
 /// Today's five start times at the location, each beside its prayer's color.
 class _TimesStrip extends StatelessWidget {
@@ -968,86 +834,6 @@ class _TimeColumn extends StatelessWidget {
   }
 }
 
-class _ModeRow extends StatelessWidget {
-  final String title;
-  final String detail;
-  final bool selected;
-  final bool busy;
-  final VoidCallback? onTap;
-  final Widget? trailing;
-
-  const _ModeRow({
-    required this.title,
-    required this.detail,
-    required this.selected,
-    required this.busy,
-    required this.onTap,
-    this.trailing,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Semantics(
-      selected: selected,
-      child: InkWell(
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 14, 8, 14),
-          child: Row(
-            children: [
-              SizedBox(
-                width: 22,
-                height: 22,
-                child: busy
-                    ? const Padding(
-                        padding: EdgeInsets.all(2),
-                        child: CircularProgressIndicator(
-                          strokeWidth: 2,
-                          color: AppColors.ink,
-                        ),
-                      )
-                    : _RadioMark(selected: selected),
-              ),
-              const SizedBox(width: 14),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      title,
-                      style: const TextStyle(
-                        fontFamily: AppFonts.text,
-                        fontSize: 16,
-                        fontWeight: FontWeight.w600,
-                        color: AppColors.ink,
-                      ),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      detail,
-                      style: const TextStyle(
-                        fontFamily: AppFonts.text,
-                        fontSize: 13,
-                        color: AppColors.inkSubtle,
-                        height: 1.3,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              if (trailing != null) ...[
-                const SizedBox(width: 4),
-                trailing!,
-              ] else
-                const SizedBox(width: 8),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
 /// A sheet's answer. [id] is null for "For your region".
 class _Choice {
   final String? id;
@@ -1135,144 +921,6 @@ class _SettingRow extends StatelessWidget {
               ),
             ],
           ),
-        ),
-      ),
-    );
-  }
-}
-
-/// One choice in a sheet, checked when it is the one in use.
-class _OptionRow extends StatelessWidget {
-  final String name;
-  final String detail;
-  final bool selected;
-  final VoidCallback onTap;
-
-  const _OptionRow({
-    required this.name,
-    required this.detail,
-    required this.selected,
-    required this.onTap,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Semantics(
-      selected: selected,
-      inMutuallyExclusiveGroup: true,
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(14),
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 12, 12, 12),
-          child: Row(
-            children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      name,
-                      style: const TextStyle(
-                        fontFamily: AppFonts.text,
-                        fontSize: 15,
-                        fontWeight: FontWeight.w600,
-                        color: AppColors.ink,
-                      ),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      detail,
-                      style: const TextStyle(
-                        fontFamily: AppFonts.text,
-                        fontSize: 13,
-                        color: AppColors.inkSubtle,
-                        height: 1.3,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(width: 12),
-              SizedBox(
-                width: 24,
-                child: selected
-                    ? const Icon(Icons.check_rounded, color: AppColors.ink)
-                    : null,
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-/// A radio-style mark: a filled center when selected.
-class _RadioMark extends StatelessWidget {
-  final bool selected;
-
-  const _RadioMark({required this.selected});
-
-  @override
-  Widget build(BuildContext context) {
-    return AnimatedContainer(
-      duration: const Duration(milliseconds: 180),
-      decoration: BoxDecoration(
-        shape: BoxShape.circle,
-        border: Border.all(
-          color: selected ? AppColors.ink : AppColors.grey300,
-          width: selected ? 6 : 1.5,
-        ),
-      ),
-    );
-  }
-}
-
-class _CityRow extends StatelessWidget {
-  final String name;
-  final String zone;
-  final VoidCallback? onTap;
-
-  const _CityRow({required this.name, required this.zone, this.onTap});
-
-  @override
-  Widget build(BuildContext context) {
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(12),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 10),
-        child: Row(
-          children: [
-            const Icon(Icons.place_outlined, color: AppColors.inkMuted),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    name,
-                    style: const TextStyle(
-                      fontFamily: AppFonts.text,
-                      fontSize: 15,
-                      fontWeight: FontWeight.w500,
-                      color: AppColors.ink,
-                    ),
-                  ),
-                  Text(
-                    zone,
-                    style: const TextStyle(
-                      fontFamily: AppFonts.text,
-                      fontSize: 12.5,
-                      color: AppColors.inkMuted,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            const Icon(Icons.chevron_right_rounded, color: AppColors.inkMuted),
-          ],
         ),
       ),
     );

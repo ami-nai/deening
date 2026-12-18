@@ -28,7 +28,7 @@ class StatsScreen extends ConsumerWidget {
         (status?.activeDay ?? DateFormat('yyyy-MM-dd').format(DateTime.now()))
             .substring(0, 7);
 
-    final sky = SkyTheme.forPrayer(status?.currentPrayer);
+    final sky = SkyTheme.forPrayer(status?.phase);
     final wash = Color.lerp(
       Color.lerp(sky.top, sky.horizon, 0.5),
       Colors.white,
@@ -47,16 +47,24 @@ class StatsScreen extends ConsumerWidget {
         child: CircularProgressIndicator(color: AppColors.ink),
       );
     } else {
-      final marks = MonthMarks.forKey(monthKey, detail: detail, status: status);
+      // While a month loads, the last one stays in place, dimmed and still.
+      // The grid is drawn for the month the marks belong to, never the one
+      // being fetched, so a loading month never shows as missed.
+      final shownMonth = detail.month ?? monthKey;
+      final settled = !detailAsync.isLoading && shownMonth == monthKey;
+      final marks =
+          MonthMarks.forKey(shownMonth, detail: detail, status: status);
       body = AnimatedOpacity(
-        // While a month loads, the last one stays in place, dimmed.
-        opacity: detailAsync.isLoading ? 0.45 : 1,
+        opacity: settled ? 1 : 0.45,
         duration: const Duration(milliseconds: 200),
-        child: _MonthBody(
-          marks: marks,
-          stats: monthKey == latestMonth
-              ? ref.watch(statsNotifierProvider).valueOrNull
-              : null,
+        child: IgnorePointer(
+          ignoring: !settled,
+          child: _MonthBody(
+            marks: marks,
+            stats: shownMonth == latestMonth
+                ? ref.watch(statsNotifierProvider).valueOrNull
+                : null,
+          ),
         ),
       );
     }

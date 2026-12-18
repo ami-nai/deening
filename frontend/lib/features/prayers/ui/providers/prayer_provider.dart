@@ -124,7 +124,7 @@ final monthDetailProvider = FutureProvider<MonthDetailEntity>((ref) async {
   final result = await usecase(month: month);
   return result.fold(
     (failure) => throw failure,
-    (data) => data,
+    (data) => data.forMonth(month),
   );
 });
 
@@ -153,7 +153,9 @@ class PrayerNotifier extends _$PrayerNotifier {
     );
   }
 
-  Future<void> logPrayer({
+  /// Returns the stored mark, which is the existing one if the prayer was
+  /// already marked.
+  Future<PrayerLogEntity> logPrayer({
     required String date,
     required String prayer,
     bool kaza = false,
@@ -163,8 +165,9 @@ class PrayerNotifier extends _$PrayerNotifier {
       final result = await ref
           .read(logPrayerUseCaseProvider)
           .call(date: date, prayer: prayer, kaza: kaza);
-      result.fold((failure) => throw failure, (_) {});
+      final log = result.fold((failure) => throw failure, (log) => log);
       _refreshPrayerData();
+      return log;
     } finally {
       link.close();
     }

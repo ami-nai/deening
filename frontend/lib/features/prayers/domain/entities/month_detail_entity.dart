@@ -7,7 +7,17 @@ class MonthDetailEntity extends Equatable {
   final Map<String, Map<String, bool>> days;
   final Map<String, List<String>> kaza;
 
-  const MonthDetailEntity({required this.days, this.kaza = const {}});
+  /// The month these marks are for (`yyyy-MM`), when known.
+  final String? month;
+
+  const MonthDetailEntity({
+    required this.days,
+    this.kaza = const {},
+    this.month,
+  });
+
+  MonthDetailEntity forMonth(String month) =>
+      MonthDetailEntity(days: days, kaza: kaza, month: month);
 
   /// Prayers for a date, all false when nothing was marked.
   Map<String, bool> getPrayersForDate(String date) {
@@ -36,5 +46,5 @@ class MonthDetailEntity extends Equatable {
   int kazaCount(String date) => kaza[date]?.length ?? 0;
 
   @override
-  List<Object?> get props => [days, kaza];
+  List<Object?> get props => [days, kaza, month];
 }

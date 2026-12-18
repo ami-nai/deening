@@ -28,6 +28,9 @@ An example status response is:
   "current_prayer": "isha",
   "current_prayer_date": "2026-11-25",
   "current_prayer_marked": false,
+  "current_prayer_ends_at": "2026-11-25T23:06:00Z",
+  "next_prayer": "fazr",
+  "next_prayer_at": "2026-11-25T23:06:00Z",
   "prayers": {
     "fazr": true,
     "zuhr": true,
@@ -45,6 +48,12 @@ The screens are built into the Flutter app. The backend returns data such as `"i
 While the app is active, status refreshes every minute, on returning to the app, and after successful location updates. Automatically opened prayer screens follow refreshed status. Screens the user deliberately opens remain under their control. The automatic-prompt flag prevents the back button from repeatedly sending the user into a prayer screen.
 
 The calendar `date` and `current_prayer_date` are separate. The five `prayers` flags describe the active prayer day, which can be the previous calendar date before Fajr. `kaza_prayers` lists the active day's prayers that were marked as kaza (see below), and `backfill_from` is the earliest prayer day that can still be marked.
+
+### Prayer windows and the countdown
+
+A prayer's time runs from its start until the next prayer starts, with one exception: Fazr ends at sunrise. Between sunrise and Zuhr no prayer is in progress, so `current_prayer` is null while `next_prayer` is `"zuhr"`. Isha runs until the next Fajr. `prayer_times.get_prayer_window` works this out from the day's schedule, sunrise included.
+
+`current_prayer_ends_at` is when the current prayer's time ends, and `next_prayer_at` is when the next prayer starts, both as UTC instants. Home counts down to them inside the sun's path, in whole minutes rounded down: "34m left to pray" for an unmarked prayer, "1h 5m until Maghrib" once it is marked, and "3h 1m until Zuhr" in the morning, over a morning sky with the sun just risen (`countdown.dart`). When a countdown reaches zero, home fetches the status at once rather than waiting for the minute's refresh.
 
 ## Marking a prayer
 
@@ -75,10 +84,11 @@ A database uniqueness rule allows only one record per user, prayer date, and pra
 
 ### On time or kaza, and the backfill window
 
-A prayer can be marked for the active prayer day and the 3 days before it (`BACKFILL_DAYS` in `prayer_service.py`). Older days and prayers whose time hasn't started yet are refused with a 400 and a reason, which the app shows as written.
+A prayer can be marked or unmarked for the active prayer day and the 3 days before it (`BACKFILL_DAYS` in `prayer_service.py`). Older days and prayers whose time hasn't started yet are refused with a 400 and a reason, which the app shows as written. Unmarking is held to the same window, so a mark that can't be added back can't be removed. `POST /prayers/log` never changes an existing mark: it returns the stored one with `created: false`.
 
-- The current prayer is always saved as prayed on time; `kaza` is ignored for it.
-- An earlier prayer is saved as the user says: the app asks "On time" or "Kaza" before logging it.
+- The current prayer, marked while its time is in progress, is always saved as prayed on time; `kaza` is ignored for it.
+- An earlier prayer is saved as the user says: the app asks "On time" or "Kaza" before logging it. That includes Fazr after sunrise, since the app can't know whether it was prayed before.
+- A prayer of the active day is not yet due if it is the next prayer or after it (a next Fazr belongs to the next day): `has_started` in `prayer_service.py`, `hasStarted` in the app.
 - Kaza prayers are stored with `is_kaza = true`. They show as marked, faded, but are left out of every count: monthly totals, complete days, streaks and `total_prayed`.
 
 `PrayerStatusEntity.ruleFor` mirrors the backend's rule in the app, so it can ask the question or say a prayer hasn't started without a round trip. The backend still decides.
@@ -167,6 +177,10 @@ Secure storage on the phone holds login tokens and account-specific location pre
 
 Riverpod keeps temporary UI data in memory. Permanent prayer history lives in PostgreSQL.
 
+## First-run setup
+
+New accounts finish setup before anything else: a location, a calculation method and an Asr madhab (`frontend/lib/core/location/setup_screen.dart`). `users.setup_completed_at` records it (migration `f2a6c9d1e7b3`), set by `POST /users/setup`, which requires a saved location and a madhab. The prayer status carries `setup_complete`, so the router needs no extra request: a settled status without it sends the user to `/setup`, from the launch redirect or later from the status listener. Background location checks wait until setup is done, so the GPS permission prompt only comes from the setup screen.
+
 ## Location handling
 
 The app uses the saved backend location immediately. Automatic location checks run on launch, sign-in, and resume when the last successful check is at least six hours old, or when the device timezone changes. Movement of at least five kilometres, a timezone change, or an explicit refresh triggers a backend update.
@@ -177,10 +191,12 @@ Location preferences and freshness are stored per account on each device; the ac
 
 Prayer times use the user's calculation method and madhab (`users.calc_method`, `users.madhab`, set with `PUT /users/calculation`). A null or unknown value follows the region, picked from the user's timezone (`regional_calculation` in `prayer_times.py`); Muslim World League with Standard Asr is the fallback. The columns come from migration `e4b8a1c3d2f5`; run `alembic upgrade head` before starting a backend with this code.
 
+Where the sky never gets dark enough for the method's Fajr or Isha angle (far from the equator in summer), `_parameters` uses adhanpy's twilight-angle rule instead of its middle-of-the-night default, which had put Fajr and Isha both at the middle of the night. It changes nothing below about 45 degrees. If the day's times still come out of order (a fixed-interval Isha after the next Fajr, near the Arctic Circle in June), `get_prayer_window` raises, so the status has no current prayer, as in polar day.
+
 ## Current limitations
 
 - There is no offline prayer-write queue. Marking a prayer requires reaching the backend.
-- Unsupported polar calculations return no automatic prayer rather than guessing. A configurable polar estimation rule is not yet implemented.
-- Tracking completion does not classify a prayer as on-time or late. The app's active window extends until the next prayer, including Isha until Fajr.
+- Unsupported polar calculations, and days whose times come out of order, return no automatic prayer rather than guessing. The far-north rule (twilight angle) and the polar handling are not yet configurable.
+- The on-time window is the prayer's whole time, so Asr counts as on time until Maghrib and Isha until Fajr. Disliked (makruh) times, such as Asr after the sun yellows, are not distinguished.
 - Auth rate limits are kept in memory per backend process, so they assume a single process.
 - Updating Flutter source requires rebuilding and installing the app. Restarting the backend alone does not update an installed app's screens or routing logic.

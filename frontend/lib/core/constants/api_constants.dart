@@ -26,6 +26,7 @@ class ApiConstants {
   // User endpoints
   static const String userLocation = '$apiPrefix/users/location';
   static const String userCalculation = '$apiPrefix/users/calculation';
+  static const String userSetup = '$apiPrefix/users/setup';
 
   // Stats endpoints
   static const String stats = '$apiPrefix/stats';

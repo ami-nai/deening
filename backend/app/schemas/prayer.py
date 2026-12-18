@@ -22,15 +22,19 @@ class PrayerLogResponse(BaseModel):
     prayer: PrayerType
     prayed_at: datetime
     kaza: bool = False
+    # False when the prayer was already marked; the stored mark is returned
+    # unchanged, and the client must not offer to undo it.
+    created: bool = True
 
     @classmethod
-    def from_model(cls, log: PrayerLog) -> "PrayerLogResponse":
+    def from_model(cls, log: PrayerLog, created: bool = True) -> "PrayerLogResponse":
         return cls(
             id=str(log.id),
             date=log.prayer_date,
             prayer=PrayerType(log.prayer),
             prayed_at=log.prayed_at,
             kaza=bool(log.is_kaza),
+            created=created,
         )
 
 
@@ -58,6 +62,7 @@ class PrayerStatusResponse(BaseModel):
     prayers: marked at all (on time or kaza), for the active prayer day.
     kaza_prayers: those of them prayed as kaza.
     backfill_from: the earliest prayer date that can still be marked.
+    setup_complete: whether first-run setup is finished.
     """
 
     date: date
@@ -66,4 +71,11 @@ class PrayerStatusResponse(BaseModel):
     current_prayer: PrayerType | None
     current_prayer_date: date | None = None
     current_prayer_marked: bool = False
+    # When current_prayer's time ends: sunrise for Fazr, else the next
+    # prayer's start. Between sunrise and Zuhr no prayer is current.
+    current_prayer_ends_at: datetime | None = None
+    next_prayer: PrayerType | None = None
+    next_prayer_at: datetime | None = None
     backfill_from: date | None = None
+    # False until first-run setup (location, method, Asr) is finished.
+    setup_complete: bool = True

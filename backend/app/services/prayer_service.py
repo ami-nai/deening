@@ -8,13 +8,16 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models.prayer_log import PrayerLog, PrayerType
 from app.models.user import User
 from app.models.user_stats import UserStats
-from app.services.prayer_times import calculation_for, get_current_prayer_context
+from app.services.prayer_times import PrayerWindow, calculation_for, get_prayer_window
 
 COMPLETE_DAY_COUNT = 5
 
-# How many prayer days before the current one can still be marked, for when
-# someone forgot to tap. Older days are read-only.
+# How many prayer days before the current one can still be marked or
+# unmarked, for when someone forgot to tap. Older days are read-only.
 BACKFILL_DAYS = 3
+_WINDOW_MESSAGE = (
+    f"Only today and the {BACKFILL_DAYS} days before it can be changed."
+)
 
 PRAYER_ORDER = [p.value for p in PrayerType]
 
@@ -23,11 +26,11 @@ class PrayerLogError(ValueError):
     """A mark the rules don't allow: a prayer not yet due, or too far back."""
 
 
-def _active_prayer_context(user: User, now: datetime) -> tuple[str | None, date]:
-    """The current prayer and the prayer day it belongs to.
+def _active_window(user: User, now: datetime) -> tuple[PrayerWindow | None, date]:
+    """The prayer window around now and the prayer day it belongs to.
 
-    Without a location (or in polar day/night) there is no current prayer,
-    and the day is the user's local calendar date.
+    Without a location (or in polar day/night) there is no window, and the
+    day is the user's local calendar date.
     """
     try:
         tzinfo = ZoneInfo(user.timezone)
@@ -36,13 +39,27 @@ def _active_prayer_context(user: User, now: datetime) -> tuple[str | None, date]
     today = now.astimezone(tzinfo).date()
     if user.latitude is not None and user.longitude is not None:
         try:
-            return get_current_prayer_context(
+            window = get_prayer_window(
                 user.latitude, user.longitude, now, user.timezone,
                 calculation_for(user),
             )
+            return window, window.day
         except (ValueError, RuntimeError, ZoneInfoNotFoundError):
             pass
     return None, today
+
+
+def has_started(prayer: str, active_prayer: str | None, next_prayer: str | None) -> bool:
+    """Whether a prayer of the active day has begun.
+
+    Every prayer before the next one has. A next Fazr starts the next prayer
+    day, so then all of today's have. With no schedule, none is held back.
+    """
+    if active_prayer is not None:
+        return PRAYER_ORDER.index(prayer) <= PRAYER_ORDER.index(active_prayer)
+    if next_prayer is not None and next_prayer != PRAYER_ORDER[0]:
+        return PRAYER_ORDER.index(prayer) < PRAYER_ORDER.index(next_prayer)
+    return True
 
 
 def check_log_allowed(
@@ -51,24 +68,30 @@ def check_log_allowed(
     kaza: bool,
     active_prayer: str | None,
     active_day: date,
+    next_prayer: str | None = None,
 ) -> bool:
     """Validate a mark and return whether it is stored as kaza.
 
-    The current prayer is always on time. Earlier prayers, today or within
-    the backfill window, are on time or kaza as the user says.
+    A prayer marked while its time is in progress is on time. Others that
+    have begun, today or within the backfill window, are on time or kaza as
+    the user says; that includes Fazr after sunrise, when no prayer is in
+    progress until Zuhr.
     """
     if prayer_date > active_day:
         raise PrayerLogError("This prayer's time hasn't started yet.")
-    if prayer_date < active_day - timedelta(days=BACKFILL_DAYS):
-        raise PrayerLogError(
-            f"Only the last {BACKFILL_DAYS} days can be marked."
-        )
-    if prayer_date == active_day and active_prayer is not None:
-        if PRAYER_ORDER.index(prayer) > PRAYER_ORDER.index(active_prayer):
+    check_in_window(prayer_date, active_day)
+    if prayer_date == active_day:
+        if not has_started(prayer, active_prayer, next_prayer):
             raise PrayerLogError("This prayer's time hasn't started yet.")
         if prayer == active_prayer:
             return False
     return kaza
+
+
+def check_in_window(prayer_date: date, active_day: date) -> None:
+    """Refuse a change to a day older than the backfill window."""
+    if prayer_date < active_day - timedelta(days=BACKFILL_DAYS):
+        raise PrayerLogError(_WINDOW_MESSAGE)
 
 
 async def log_prayer(
@@ -77,11 +100,16 @@ async def log_prayer(
     prayer: PrayerType,
     db: AsyncSession,
     kaza: bool = False,
-) -> PrayerLog:
+) -> tuple[PrayerLog, bool]:
+    """Store a mark. Returns the stored row and whether this call created
+    it; an existing mark is kept as it is, on time or kaza."""
+
     now = datetime.now(timezone.utc)
-    active_prayer, active_day = _active_prayer_context(user, now)
+    window, active_day = _active_window(user, now)
     is_kaza = check_log_allowed(
-        prayer_date, prayer.value, kaza, active_prayer, active_day
+        prayer_date, prayer.value, kaza,
+        window.prayer if window else None, active_day,
+        window.next_prayer if window else None,
     )
     stmt = (
         pg_insert(PrayerLog)
@@ -114,12 +142,15 @@ async def log_prayer(
             PrayerLog.prayer == prayer.value,
         )
     )
-    return row.scalar_one()
+    return row.scalar_one(), inserted is not None
 
 
 async def unlog_prayer(
     user: User, prayer_date: date, prayer: PrayerType, db: AsyncSession
 ) -> None:
+    # A day that can't be marked again can't be unmarked either.
+    _, active_day = _active_window(user, datetime.now(timezone.utc))
+    check_in_window(prayer_date, active_day)
     result = await db.execute(
         delete(PrayerLog)
         .where(
@@ -210,9 +241,11 @@ async def get_status(user: User, db: AsyncSession) -> dict[str, object]:
     now = datetime.now(timezone.utc)
     today = now.astimezone(tzinfo).date()
     # Without a location, or in polar day/night, there is no current prayer:
-    # don't guess one, and keep the saved history reachable.
-    current_prayer, prayer_day = _active_prayer_context(user, now)
-    current_prayer_date = prayer_day if current_prayer is not None else None
+    # don't guess one, and keep the saved history reachable. Between sunrise
+    # and Zuhr there is none either, but the day and the next prayer are known.
+    window, prayer_day = _active_window(user, now)
+    current_prayer = window.prayer if window else None
+    current_prayer_date = prayer_day if window else None
 
     # Home cards share one prayer day, rolling over at Fajr, not midnight.
     result = await db.execute(
@@ -231,7 +264,13 @@ async def get_status(user: User, db: AsyncSession) -> dict[str, object]:
         "current_prayer": current_prayer,
         "current_prayer_date": current_prayer_date,
         "current_prayer_marked": (current_prayer_date, current_prayer) in marked,
+        # For the countdown on home; instants in UTC.
+        "current_prayer_ends_at": window.ends_at if window else None,
+        "next_prayer": window.next_prayer if window else None,
+        "next_prayer_at": window.next_at if window else None,
         "backfill_from": prayer_day - timedelta(days=BACKFILL_DAYS),
+        # The app sends anyone who hasn't finished setup there first.
+        "setup_complete": getattr(user, "setup_completed_at", None) is not None,
     }
 
 
