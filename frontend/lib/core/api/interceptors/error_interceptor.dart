@@ -73,12 +73,20 @@ class ErrorInterceptor extends Interceptor {
         );
       case 429:
         return ServerException(
-          message: 'Too many attempts. Please wait a few minutes and try again.',
+          message:
+              'Too many attempts. Please wait a few minutes and try again.',
           code: '429',
+        );
+      case 503:
+        // e.g. "Password recovery by email isn't available yet."
+        final data = response?.data;
+        final detail = data is Map ? data['detail'] : null;
+        return ServerException(
+          message: detail is String ? detail : 'Server error',
+          code: '503',
         );
       case 500:
       case 502:
-      case 503:
         return ServerException(
           message: 'Server error',
           code: '$statusCode',

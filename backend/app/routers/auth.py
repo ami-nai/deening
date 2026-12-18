@@ -5,6 +5,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.dependencies import get_current_user, get_db
 from app.core.security import decode_token
 from app.core import rate_limit
+from app.core.config import settings
 from app.core.rate_limit import rate_limiter, client_ip
 from app.schemas.auth import(
     RegisterRequest, RegisterResponse,
@@ -72,6 +73,11 @@ async def logout(body: RefreshRequest, db: AsyncSession = Depends(get_db)):
 
 @router.post("/recover")
 async def recover(body: RecoverRequest, request: Request, db: AsyncSession=Depends(get_db)):
+    if not settings.email_enabled:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Password recovery by email isn't available yet.",
+        )
     ip = client_ip(request)
     email = str(body.email).strip().lower()
     rate_limiter.hit_all([

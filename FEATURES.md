@@ -188,7 +188,7 @@ Counting per account and address means one attacker can't lock the owner out on 
 ## Verification Commands
 
 ```bash
-# Backend tests (from backend/, with DATABASE_URL, SECRET_KEY and RESEND_API_KEY set;
+# Backend tests (from backend/, with DATABASE_URL and SECRET_KEY set;
 # the tests use in-memory SQLite and do not connect to PostgreSQL)
 python -m unittest discover -s tests
 

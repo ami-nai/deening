@@ -8,6 +8,7 @@ from httpx import ASGITransport, AsyncClient
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 
+from app.core.config import settings
 from app.core.database import Base
 from app.core.dependencies import get_db
 from app.core.rate_limit import Limit, RateLimiter, rate_limiter
@@ -57,6 +58,10 @@ class RateLimiterTests(unittest.TestCase):
 class AuthRateLimitTests(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
         rate_limiter.reset()
+        for name, value in (('RESEND_API_KEY', 'test-key'), ('EMAIL_FROM', 'Deening <mail@example.com>')):
+            patcher = patch.object(settings, name, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
         self.engine = create_engine('sqlite://')
         Base.metadata.create_all(self.engine)
         self.session = Session(self.engine, expire_on_commit=False)
@@ -137,6 +142,14 @@ class AuthRateLimitTests(unittest.IsolatedAsyncioTestCase):
     async def recover(self, ip, email='limited@example.com'):
         async with self.client(ip) as client:
             return await client.post('/api/v1/auth/recover', json={'email': email})
+
+    async def test_recovery_without_email_setup_says_it_is_unavailable(self):
+        with patch.object(settings, 'EMAIL_FROM', None), \
+                patch('app.services.auth_service.send_recovery_email', new_callable=AsyncMock) as send:
+            response = await self.recover('10.0.0.70')
+        self.assertEqual(response.status_code, 503)
+        self.assertIn('isn\'t available', response.json()['detail'])
+        send.assert_not_awaited()
 
     def give_code(self):
         self.user.recovery_code = '123456'
