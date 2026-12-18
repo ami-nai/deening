@@ -1,4 +1,4 @@
-package com.example.frontend
+package com.anilondevs.deening
 
 import io.flutter.embedding.android.FlutterActivity
 

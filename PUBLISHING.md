@@ -13,12 +13,12 @@ What is needed before this version can go to the Play Store. Checked on 2026-12-
 - [ ] **Card.** The free setup needs none. A domain, or a paid upgrade later, does. If you use someone else's card, get their agreement for each payment, and avoid attaching it to services that bill monthly. An international debit card or virtual prepaid card in your own name, from your bank, is the long-term answer.
 - [ ] **City search licence.** Open-Meteo's free geocoding is for non-commercial use. Check whether a donation-funded app counts; if not, take their paid plan and set `GEOCODING_URL` and `GEOCODING_API_KEY`. Only city search depends on it; GPS location does not.
 - [ ] **App icon:** artwork for the launcher icon and the 512×512 Play Store icon.
-- [ ] **Confirm the permanent app ID.** Proposed: `com.anilondevs.deening`. It can never change once published.
+- [x] **Permanent app ID:** `com.anilondevs.deening`. It can never change once published.
 
 ## 2. App changes (Code)
 
-- [ ] Set the app ID to the confirmed value: `applicationId` in `frontend/android/app/build.gradle.kts`, and the iOS bundle ID. Today both are `com.example.frontend`, which the Play Store rejects.
-- [ ] Rename the app to "Deening": `android:label` in `AndroidManifest.xml` (now "frontend") and `CFBundleDisplayName` in `ios/Runner/Info.plist` (now "Frontend").
+- [x] App ID set to `com.anilondevs.deening` (Android, iOS, macOS, Linux).
+- [x] App name is "Deening" on Android and iOS.
 - [ ] Replace the default Flutter launcher icon.
 - [ ] Release signing: create an upload key (You keep it safe and backed up; losing it blocks future updates), then read it from an untracked `android/key.properties` in `build.gradle.kts`. Release builds are signed with the debug key today.
 - [ ] Allow plain HTTP only in debug builds. Move `android:usesCleartextTraffic="true"` out of the main manifest, so release builds use HTTPS only.
